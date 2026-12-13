@@ -442,6 +442,13 @@ export function HomeScreen() {
     );
   }
 
+  // The end of the last class of the day, for the line that closes the
+  // afternoon column. Falls back to its start time for a class with no end.
+  const lastOfDay = sortedClasses[sortedClasses.length - 1];
+  const lastClassEnd = lastOfDay
+    ? formatTimeLabel(lastOfDay.endTime || lastOfDay.startTime)
+    : '';
+
   const morningClasses = sortedClasses.filter(
     (c) => (timeToMinutes(c.startTime) ?? 0) < MIDDAY_MINUTES
   );
@@ -672,7 +679,20 @@ export function HomeScreen() {
                 {afternoonClasses.length === 0 ? (
                   <Text style={[styles.emptyText, { color: t.muted }]}>Nothing after midday</Text>
                 ) : (
-                  afternoonClasses.map(renderClassRow)
+                  <>
+                    {afternoonClasses.map(renderClassRow)}
+                    {/* Says where the day ends. Without it the column just
+                        stops, which reads the same whether the timetable is
+                        over or whether it simply has nothing more to show. */}
+                    <View style={styles.timelineRow}>
+                      <Text style={styles.timelineTime} />
+                      <View style={[styles.dayEnd, { borderColor: t.cardBorder }]}>
+                        <Text style={[styles.dayEndText, { color: t.muted }]}>
+                          Nothing after {lastClassEnd}
+                        </Text>
+                      </View>
+                    </View>
+                  </>
                 )}
               </View>
             </View>
@@ -904,6 +924,15 @@ const styles = StyleSheet.create({
   // --- Tablet schedule + reminders ---
   scheduleColumns: { flexDirection: 'row', gap: spacing.md },
   scheduleColumn: { flex: 1 },
+  dayEnd: {
+    flex: 1,
+    borderWidth: 1,
+    borderStyle: 'dashed',
+    borderRadius: 10,
+    paddingVertical: 17,
+    paddingHorizontal: spacing.lg,
+  },
+  dayEndText: { fontSize: 15, fontWeight: '700' },
   columnLabel: {
     fontSize: 11,
     fontWeight: '800',

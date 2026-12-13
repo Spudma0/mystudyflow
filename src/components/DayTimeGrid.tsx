@@ -229,11 +229,17 @@ export function DayTimeGrid({
   );
   const openAtRef = useRef(openAtY);
   openAtRef.current = openAtY;
+  // Opening the grid where the action is should happen once, when it first
+  // appears. It used to run again whenever the day's classes changed, which
+  // meant every swipe to another day yanked the view back to that day's first
+  // class — you could not look at one hour across the week.
+  const opened = useRef(false);
   // A scroll aimed at the grid before its parent has constrained it — which is
   // the normal state for a tab that hasn't been opened yet — is silently
   // dropped, and the measurement callbacks don't reliably fire again once it
   // has. So the scroll is retried until it actually takes, then left alone.
   useEffect(() => {
+    if (opened.current) return;
     let attempts = 0;
     const id = setInterval(() => {
       attempts += 1;
@@ -242,7 +248,12 @@ export function DayTimeGrid({
       const node = view?.getScrollableNode?.() as { scrollTop?: number } | undefined;
       // `scrollTop` only exists on web; elsewhere one call is always enough.
       const settled = typeof node?.scrollTop !== 'number' || node.scrollTop > 0;
-      if (settled || openAtRef.current === 0 || attempts >= 12) clearInterval(id);
+      if (settled || openAtRef.current === 0 || attempts >= 12) {
+        clearInterval(id);
+        // Only once it actually landed somewhere: giving up early would leave
+        // the grid pinned to midnight for the rest of the session.
+        if (settled) opened.current = true;
+      }
     }, 120);
     return () => clearInterval(id);
     // eslint-disable-next-line react-hooks/exhaustive-deps

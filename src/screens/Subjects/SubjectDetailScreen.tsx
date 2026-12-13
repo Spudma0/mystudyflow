@@ -322,8 +322,13 @@ export function SubjectDetailScreen({ route, navigation }: Props) {
                   />
 
                   {/* The seam sits between the plan that ended and the one
-                      that replaced it, so it is labelled with what came next. */}
-                  {!!next && <PlanDivider label={next.subtitle || next.title} date={plan.archivedAt} />}
+                      that replaced it, so it is labelled with what came next.
+                      Its name, not its summary: the summary is a sentence, and
+                      a sentence squeezed onto a line of the wave is unreadable
+                      whichever way it is truncated. */}
+                  {!!next && (
+                    <PlanDivider label={next.title} date={plan.archivedAt} />
+                  )}
                 </View>
               );
             })}

@@ -51,6 +51,11 @@ const SYMBOLS: [RegExp, string][] = [
   [/\*([^*\n]{1,60})\*/g, '$1'],
   [/(?<=[0-9A-Za-z)\]])\s*\*\s*(?=[0-9A-Za-z(\[])/g, ' × '],
   [/\*/g, ''],
+  // A lone spaced `x` between two finished operands is a times sign someone
+  // typed on a keyboard, not the variable. What precedes it has to be closed
+  // — a bracket or a number — so `y = m x + b` keeps its variable, and what
+  // follows has to open a new operand, so a trailing `(a + b) x` is left alone.
+  [/(?<=[0-9)\]])\s+x\s+(?=[0-9(\[]|[A-Za-z]\w*\s*\()/g, ' × '],
 ];
 
 function applySymbols(text: string): string {

@@ -16,6 +16,24 @@ import { withAlpha } from '../store/useThemeStore';
  */
 
 /** Height of the band the wave is drawn in. */
+/**
+ * The air the wave wants on each side: enough to sit midway between the track
+ * that stops above it and the first tile of the plan below, rather than close
+ * under one lesson and a long way off the next.
+ */
+const GAP = 72;
+/** How far the track above overhangs the map it belongs to, into this gap. */
+const TRACK_OVERHANG = 11;
+/**
+ * What already stands between the wave and that first tile — the heading and
+ * summary of the plan it introduces, and the map's own top padding. Measured
+ * with both on one line, which is what the chip's own truncation gives them.
+ */
+const BELOW_CONTENT = 65;
+
+const GAP_ABOVE = GAP + TRACK_OVERHANG;
+const GAP_BELOW = GAP - BELOW_CONTENT;
+
 const BAND = 12;
 /** One full crest and trough, in the same units as the band's height. */
 const WAVE = 16;
@@ -70,7 +88,12 @@ export function PlanDivider({ label, date }: { label: string; date?: number }) {
 
 const styles = StyleSheet.create({
   wrap: {
-    marginVertical: spacing.lg,
+    // Uneven on purpose. The track above overhangs the map it belongs to,
+    // ending partway into this gap, while below the wave the gap starts at
+    // the plan's heading. Equal margins would put the wave off centre
+    // between the two; these are the numbers that make it look halfway.
+    marginTop: GAP_ABOVE,
+    marginBottom: GAP_BELOW,
     alignItems: 'center',
     justifyContent: 'center',
     minHeight: 30,

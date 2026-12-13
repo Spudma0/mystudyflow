@@ -904,8 +904,10 @@ const styles = StyleSheet.create({
   },
   choiceText: { flex: 1, fontSize: 14, lineHeight: 20, fontWeight: '600' },
   answerCard: { borderRadius: radii.lg, padding: spacing.lg, marginTop: spacing.lg },
-  answerLabel: { fontSize: 10, fontWeight: '800', letterSpacing: 1 },
-  answerText: { fontSize: 15, fontWeight: '800', marginTop: 4 },
-  explanation: { fontSize: 13.5, lineHeight: 21, marginTop: spacing.sm },
+  answerLabel: { fontSize: 10.5, fontWeight: '800', letterSpacing: 1 },
+  // The answer is what the card is for, so it is set like a heading rather
+  // than like the sentence underneath it.
+  answerText: { fontSize: 20, lineHeight: 28, fontWeight: '800', marginTop: 6 },
+  explanation: { fontSize: 14.5, lineHeight: 22, marginTop: spacing.md },
   footer: { padding: spacing.xl, paddingTop: spacing.md },
 });
