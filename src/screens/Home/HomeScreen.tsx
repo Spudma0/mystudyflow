@@ -16,6 +16,7 @@ import { StudyTotalsCard } from '../../components/StudyTotalsCard';
 import { WeeklyStudyCard } from '../../components/WeeklyStudyCard';
 import { useTimetableStore } from '../../store/useTimetableStore';
 import { useRemindersStore } from '../../store/useRemindersStore';
+import { isReminderDone } from '../../lib/reminders';
 import { useSubjectDataStore } from '../../store/useSubjectDataStore';
 import { useAppOpenStore } from '../../store/useAppOpenStore';
 import {
@@ -33,7 +34,16 @@ import { DateWidget } from '../../components/DateWidget';
 import { ChecklistWidget } from '../../components/ChecklistWidget';
 import { ExamFocusWidget } from '../../components/ExamFocusWidget';
 import { WidgetSettingsSheet } from '../../components/WidgetSettingsSheet';
-import { formatHeaderDate, todayWeekdayName, formatTimeLabel, daysUntil, formatTimeOfDay, timeGreeting } from '../../lib/date';
+import {
+  formatHeaderDate,
+  todayWeekdayName,
+  formatTimeLabel,
+  daysUntil,
+  formatTimeOfDay,
+  formatDayLeftLabel,
+  formatShortDate,
+  timeGreeting,
+} from '../../lib/date';
 import { useAuthStore } from '../../store/useAuthStore';
 import { RootTabParamList, HomeStackParamList } from '../../navigation/types';
 import { ClassEntry } from '../../types';
@@ -93,6 +103,21 @@ function initialsOf(fullName?: string, email?: string): string {
   return parts.map((p) => p[0]?.toUpperCase() ?? '').join('') || '?';
 }
 
+// Side-bar accent colour per reminder category: exam=pink, assignment=orange, personal=green.
+function reminderAccentColor(category: string): string {
+  if (category === 'Exam') return colors.rose;
+  if (category === 'Personal') return colors.green;
+  return colors.amber;
+}
+
+// Urgency pill colour by days until due: ≤2d red, 3–5d amber, 6d+ green.
+function urgencyStyle(dueDate: string): { color: string; bg: string } {
+  const d = daysUntil(dueDate);
+  if (d <= 2) return { color: colors.danger, bg: colors.dangerBg };
+  if (d <= 5) return { color: colors.amber, bg: colors.amberBg };
+  return { color: colors.green, bg: 'rgba(34, 197, 94, 0.14)' };
+}
+
 function timeToMinutes(time24: string): number | null {
   if (!time24) return null;
   const [h, m] = time24.split(':').map(Number);
@@ -150,6 +175,7 @@ export function HomeScreen() {
   const getSubjects = useTimetableStore((s) => s.getSubjects);
 
   const reminders = useRemindersStore((s) => s.reminders);
+  const getUpcoming = useRemindersStore((s) => s.getUpcoming);
 
   const bySubject = useSubjectDataStore((s) => s.bySubject); // subscribed so streak/dots refresh when sessions log
   const getOverallStreak = useSubjectDataStore((s) => s.getOverallStreak);
@@ -177,6 +203,8 @@ export function HomeScreen() {
   );
 
   const todaysClasses = timetable ? getClassesForDate(new Date()) : [];
+  const upcomingReminders = getUpcoming();
+
   const sortedClasses = [...todaysClasses].sort(
     (a, b) => (timeToMinutes(a.startTime) ?? 0) - (timeToMinutes(b.startTime) ?? 0)
   );
@@ -203,7 +231,12 @@ export function HomeScreen() {
   // Next exam (soonest upcoming) + whole days until it, for the home stat button.
   const nextExam =
     [...reminders]
-      .filter((r) => r.category === 'Exam' && !r.done && new Date(r.dueDate).getTime() > Date.now())
+      .filter(
+        (r) =>
+          r.category === 'Exam' &&
+          !isReminderDone(r) &&
+          new Date(r.dueDate).getTime() > Date.now()
+      )
       .sort((a, b) => new Date(a.dueDate).getTime() - new Date(b.dueDate).getTime())[0] ?? null;
   const examDays = nextExam ? Math.max(0, daysUntil(nextExam.dueDate)) : null;
 
@@ -378,7 +411,7 @@ export function HomeScreen() {
             // the schedule reads faster as a list of names.
             <Text style={styles.timelineMetaLine} numberOfLines={1}>
               {[
-                c.startTime ? `${c.startTime}${c.endTime ? `–${c.endTime}` : ''}` : '',
+                c.startTime ? `${c.startTime}${c.endTime ? ` – ${c.endTime}` : ''}` : '',
                 c.room,
                 c.teacher,
               ]
@@ -391,7 +424,7 @@ export function HomeScreen() {
               <View style={styles.timelineMetaRow}>
                 <Ionicons name="time-outline" size={13} color="rgba(255,255,255,0.85)" />
                 <Text style={styles.timelineMeta}>
-                  {c.startTime}{c.endTime ? `– ${c.endTime}` : ''}
+                  {c.startTime}{c.endTime ? ` – ${c.endTime}` : ''}
                 </Text>
               </View>
               {Boolean(c.room || c.teacher) && (
@@ -662,6 +695,64 @@ export function HomeScreen() {
             </View>
           )}
 
+          {/* A phone has no room for the two panels side by side, so it keeps
+              the reminder cards. Heading and all, the section is only here when
+              it has something to say — an empty one is a line of furniture
+              reading "nothing here". Jump Back In already works this way. */}
+          {!isTablet && upcomingReminders.length > 0 && (
+            <>
+              <View style={styles.sectionHeaderRow}>
+                <Text style={[styles.sectionLabel, { color: t.muted }]}>UPCOMING REMINDERS</Text>
+                <TouchableOpacity onPress={() => navigation.navigate('RemindersTab')}>
+                  <Text style={[styles.seeAll, { color: t.accentLight }]}>See all</Text>
+                </TouchableOpacity>
+              </View>
+              {upcomingReminders.map((r) => {
+                // Repeating reminders aren't "urgent" — they just recur, so they
+                // get the neutral Personal colour, not the red/amber/green scale.
+                const urgency = r.repeating
+                  ? { color: colors.teal, bg: colors.tealBg }
+                  : urgencyStyle(r.dueDate);
+                return (
+                  <View
+                    key={r.id}
+                    style={[
+                      styles.reminderCard,
+                      { backgroundColor: t.card, borderWidth: 1, borderColor: t.cardBorder },
+                    ]}
+                  >
+                    <View
+                      style={[
+                        styles.reminderAccent,
+                        { backgroundColor: reminderAccentColor(r.category) },
+                      ]}
+                    />
+                    <View style={styles.reminderBody}>
+                      <View style={styles.reminderTopRow}>
+                        <Text style={[styles.reminderTitle, { color: t.onCard }]} numberOfLines={1}>
+                          {r.title}
+                        </Text>
+                        <View style={[styles.reminderPill, { backgroundColor: urgency.bg }]}>
+                          <Text style={[styles.reminderPillText, { color: urgency.color }]}>
+                            {r.repeating
+                              ? 'Daily'
+                              : formatDayLeftLabel(r.dueDate).replace(' left', '')}
+                          </Text>
+                        </View>
+                      </View>
+                      <View style={[styles.reminderDivider, { backgroundColor: t.cardBorder }]} />
+                      <Text style={[styles.reminderDue, { color: t.onCardMuted }]}>
+                        {r.repeating
+                          ? `Every day at ${formatTimeOfDay(r.dueDate)}`
+                          : `Due on ${formatShortDate(r.dueDate)}`}
+                      </Text>
+                    </View>
+                  </View>
+                );
+              })}
+            </>
+          )}
+
           {isTablet && (
             <TabletJumpBackIn
               label="JUMP BACK IN"
@@ -806,9 +897,9 @@ const styles = StyleSheet.create({
   railLeading: { width: 30, alignItems: 'center' },
   railText: { flex: 1 },
   railTextTall: { alignItems: 'center' },
-  railValue: { fontSize: 28, fontWeight: '800', letterSpacing: -0.6 },
-  railValueTall: { fontSize: 38, textAlign: 'center' },
-  railLabel: { fontSize: 11.5, fontWeight: '700', marginTop: 1 },
+  railValue: { fontSize: 28, lineHeight: 30, fontWeight: '800', letterSpacing: -0.6 },
+  railValueTall: { fontSize: 38, lineHeight: 42, textAlign: 'center' },
+  railLabel: { fontSize: 11.5, lineHeight: 14, fontWeight: '700', marginTop: 2 },
   railLabelTall: { textAlign: 'center' },
   // --- Tablet schedule + reminders ---
   scheduleColumns: { flexDirection: 'row', gap: spacing.md },
@@ -822,8 +913,11 @@ const styles = StyleSheet.create({
   panelRow: {
     flexDirection: 'row',
     gap: spacing.md,
-    marginTop: spacing.xl,
-    marginBottom: spacing.xl,
+    // Jump Back In's heading below already carries spacing.xxl, and the last
+    // class card above leaves spacing.md: this makes up the difference so the
+    // row sits in the middle of two equal gaps.
+    marginTop: spacing.xxl - spacing.md,
+    marginBottom: 0,
   },
   // --- Collapsed sticky header ---
   sticky: { position: 'absolute', top: 0, left: 0, right: 0 },
@@ -914,11 +1008,40 @@ const styles = StyleSheet.create({
     marginBottom: spacing.md,
   },
   emptyText: { fontSize: 14, marginBottom: spacing.xl },
+  reminderCard: {
+    flexDirection: 'row',
+    alignItems: 'stretch',
+    backgroundColor: colors.card,
+    borderRadius: radii.lg,
+    padding: spacing.lg,
+    marginBottom: spacing.md,
+    overflow: 'hidden',
+  },
+  reminderAccent: { width: 4, alignSelf: 'stretch', borderRadius: 2, marginRight: spacing.md },
+  reminderBody: { flex: 1 },
+  reminderTopRow: { flexDirection: 'row', alignItems: 'center' },
+  reminderTitle: {
+    flex: 1,
+    color: colors.textPrimary,
+    fontWeight: '700',
+    fontSize: 15,
+    marginRight: spacing.sm,
+  },
+  reminderPill: {
+    backgroundColor: colors.dangerBg,
+    borderRadius: radii.pill,
+    paddingHorizontal: spacing.md,
+    paddingVertical: 6,
+  },
+  reminderPillText: { color: colors.danger, fontWeight: '800', fontSize: 12 },
+  reminderDivider: { height: 1, borderRadius: 1, marginVertical: spacing.sm },
+  reminderDue: { fontSize: 12, fontWeight: '600' },
   timelineRow: { flexDirection: 'row', alignItems: 'center', marginBottom: spacing.md },
   timelineTime: {
     width: 52,
     fontSize: 13,
     fontWeight: '700',
+    textAlign: 'center',
   },
   timelineCard: {
     flex: 1,

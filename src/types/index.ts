@@ -35,6 +35,11 @@ export interface Reminder {
   testName?: string;
   /** Personal reminders only: repeats every day at `dueDate`'s time, with no due date. */
   repeating?: boolean;
+  /**
+   * When `done` was last set, in epoch ms. A repeating reminder uses this to
+   * work out whether it is done for today or due again — see isReminderDone.
+   */
+  completedAt?: number;
 }
 
 

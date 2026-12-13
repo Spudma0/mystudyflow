@@ -13,6 +13,8 @@ import { ExamCountdownCard } from '../../components/ExamCountdownCard';
 import { effectiveDueTime, formatDayLeftLabel, formatRelativeDayLabel, formatTimeOfDay } from '../../lib/date';
 import { RemindersStackParamList } from '../../navigation/types';
 import { Reminder, ReminderCategory } from '../../types';
+import { TickAway } from '../../components/TickAway';
+import { isReminderDone } from '../../lib/reminders';
 
 // Sections shown on the reminders page, in order. Only non-empty ones render.
 const SECTIONS: { key: ReminderCategory; label: string }[] = [
@@ -79,13 +81,29 @@ export function RemindersScreen() {
   const toggleDone = useRemindersStore((s) => s.toggleDone);
   const deleteReminder = useRemindersStore((s) => s.deleteReminder);
 
+  // Ids ticked but still playing their way off the list. They are not marked
+  // done until the animation ends, so they stay in their own section until
+  // then and need no bookkeeping of their own here.
+  const [leaving, setLeaving] = useState<string[]>([]);
+  const [showCompleted, setShowCompleted] = useState(false);
+
   const byDate = (a: Reminder, b: Reminder) =>
     effectiveDueTime(a.dueDate, a.repeating) - effectiveDueTime(b.dueDate, b.repeating);
 
   const sections = SECTIONS.map((s) => ({
     ...s,
-    items: reminders.filter((r) => r.category === s.key).sort(byDate),
+    items: reminders.filter((r) => !isReminderDone(r) && r.category === s.key).sort(byDate),
   })).filter((s) => s.items.length > 0);
+
+  // A repeating reminder ticked today sits here until tomorrow, when it is
+  // due again and goes back to its own section.
+  const completed = reminders.filter((r) => isReminderDone(r)).sort(byDate);
+
+  const tick = (id: string) => setLeaving((ids) => [...ids, id]);
+  const settle = (id: string) => {
+    toggleDone(id);
+    setLeaving((ids) => ids.filter((i) => i !== id));
+  };
 
   return (
     <SafeAreaView style={[styles.safeArea, { backgroundColor: t.base }]} edges={['top']}>
@@ -120,17 +138,52 @@ export function RemindersScreen() {
                   </PulseOnExpiry>
                 ) : (
                   <PulseOnExpiry key={r.id} dueDate={r.dueDate} repeating={r.repeating}>
-                    <ReminderRow
-                      reminder={r}
-                      onToggleDone={() => toggleDone(r.id)}
-                      onPress={() => navigation.navigate('AddReminder', { reminderId: r.id })}
-                      onDelete={() => deleteReminder(r.id)}
-                    />
+                    <TickAway ticked={leaving.includes(r.id)} onGone={() => settle(r.id)}>
+                      <ReminderRow
+                        reminder={r}
+                        pendingDone={leaving.includes(r.id)}
+                        onToggleDone={() => tick(r.id)}
+                        onPress={() => navigation.navigate('AddReminder', { reminderId: r.id })}
+                        onDelete={() => deleteReminder(r.id)}
+                      />
+                    </TickAway>
                   </PulseOnExpiry>
                 )
               )}
             </View>
           ))
+        )}
+
+        {/* Ticked reminders leave their section but not the app: they gather
+            here, shut by default, where they can still be unticked or swiped
+            away. A list that only ever loses rows has no undo. */}
+        {completed.length > 0 && (
+          <View>
+            <TouchableOpacity
+              style={styles.completedHead}
+              onPress={() => setShowCompleted((v) => !v)}
+              activeOpacity={0.7}
+            >
+              <Text style={[styles.sectionLabel, styles.completedLabel, { color: t.muted }]}>
+                Completed · {completed.length}
+              </Text>
+              <Ionicons
+                name={showCompleted ? 'chevron-up' : 'chevron-down'}
+                size={16}
+                color={t.muted}
+              />
+            </TouchableOpacity>
+            {showCompleted &&
+              completed.map((r) => (
+                <ReminderRow
+                  key={r.id}
+                  reminder={r}
+                  onToggleDone={() => toggleDone(r.id)}
+                  onPress={() => navigation.navigate('AddReminder', { reminderId: r.id })}
+                  onDelete={() => deleteReminder(r.id)}
+                />
+              ))}
+          </View>
         )}
       </ScrollView>
     </SafeAreaView>
@@ -145,18 +198,21 @@ function categoryStyle(category: ReminderCategory): { color: string; bg: string;
 
 function ReminderRow({
   reminder,
+  pendingDone = false,
   onToggleDone,
   onPress,
   onDelete,
 }: {
   reminder: Reminder;
+  /** Ticked, but not yet marked done while it animates away. */
+  pendingDone?: boolean;
   onToggleDone: () => void;
   onPress: () => void;
   onDelete: () => void;
 }) {
   const t = useBaseTheme();
   const isExam = reminder.category === 'Exam';
-  const done = !!reminder.done;
+  const done = pendingDone || isReminderDone(reminder);
   const cat = categoryStyle(reminder.category);
   const swipeRef = useRef<Swipeable>(null);
 
@@ -201,6 +257,7 @@ function ReminderRow({
       <TouchableOpacity
         style={styles.checkboxWrap}
         onPress={onToggleDone}
+        disabled={pendingDone}
         hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
         activeOpacity={0.7}
       >
@@ -278,6 +335,13 @@ const styles = StyleSheet.create({
   content: { padding: spacing.xl, paddingBottom: spacing.xxxl },
   examCardWrap: { marginBottom: spacing.md },
   emptyText: { fontSize: 14, textAlign: 'center', marginTop: spacing.xxxl },
+  completedHead: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginTop: spacing.lg,
+  },
+  completedLabel: { marginBottom: 0 },
   sectionLabel: {
     fontSize: 12,
     fontWeight: '700',

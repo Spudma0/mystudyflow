@@ -10,24 +10,29 @@ import { withAlpha } from '../store/useThemeStore';
  *
  * A straight rule would read as a section break — the end of one thing and the
  * start of another. The route through a subject does not end when the plan is
- * rebuilt, so the seam is drawn as a torn edge instead: the path carries on,
- * but something changed here. Amber rather than the subject's accent, because
- * it is a marker about the plan rather than part of it.
+ * rebuilt, so the seam is drawn as a wave instead: the path carries on, but
+ * something changed here. Amber rather than the subject's accent, because it
+ * is a marker about the plan rather than part of it.
  */
 
-/** Height of the zigzag band. The teeth are drawn to fill it. */
-const BAND = 14;
-/** Width of one tooth, in the same units as the band's height. */
-const TOOTH = 12;
-/** Teeth are drawn across a fixed viewBox and stretched to the real width. */
+/** Height of the band the wave is drawn in. */
+const BAND = 12;
+/** One full crest and trough, in the same units as the band's height. */
+const WAVE = 16;
+/** The wave is drawn across a fixed viewBox and stretched to the real width. */
 const SPAN = 600;
 
-function zigzag(): string {
+function wave(): string {
   const mid = BAND / 2;
-  const rise = BAND / 2 - 1.5;
+  // A quadratic's curve reaches half its control point, so the control sits at
+  // twice the amplitude for the crest to land where it should.
+  const reach = (BAND / 2 - 2) * 2;
+  const half = WAVE / 2;
   let d = `M0 ${mid}`;
-  for (let x = 0; x < SPAN; x += TOOTH) {
-    d += ` L${x + TOOTH / 2} ${mid - rise} L${x + TOOTH} ${mid + rise}`;
+  let up = true;
+  for (let x = 0; x < SPAN; x += half) {
+    d += ` Q${x + half / 2} ${up ? mid - reach : mid + reach} ${x + half} ${mid}`;
+    up = !up;
   }
   return d;
 }
@@ -36,7 +41,7 @@ export function PlanDivider({ label, date }: { label: string; date?: number }) {
   const t = useBaseTheme();
   // The path never changes, but building it is a loop — no need to re-run it
   // on every theme read or re-render.
-  const d = useMemo(zigzag, []);
+  const d = useMemo(wave, []);
 
   const when = date
     ? new Date(date).toLocaleDateString(undefined, { day: 'numeric', month: 'short' })
@@ -46,13 +51,14 @@ export function PlanDivider({ label, date }: { label: string; date?: number }) {
     <View style={styles.wrap} accessibilityRole="header">
       <View style={styles.band}>
         <Svg width="100%" height={BAND} viewBox={`0 0 ${SPAN} ${BAND}`} preserveAspectRatio="none">
-          <Path d={d} stroke={colors.amber} strokeWidth={1.6} fill="none" strokeLinejoin="round" />
+          <Path d={d} stroke={colors.amber} strokeWidth={1.4} fill="none" strokeLinecap="round" />
         </Svg>
       </View>
 
-      {/* Sat on the line rather than beside it, so the torn edge reads as one
-          continuous thing passing behind the label. */}
-      <View style={[styles.chip, { backgroundColor: t.base, borderColor: withAlpha(colors.amber, 0.5) }]}>
+      {/* Sat on the line rather than beside it, so the wave reads as one
+          continuous thing passing behind the label. The backing is the page's
+          own colour, which opens a gap in the wave rather than drawing a box. */}
+      <View style={[styles.chip, { backgroundColor: t.base }]}>
         <Text style={[styles.chipText, { color: colors.amber }]} numberOfLines={1}>
           {label}
         </Text>
@@ -74,10 +80,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,
-    borderWidth: 1,
-    borderRadius: 999,
     paddingHorizontal: 12,
-    paddingVertical: 5,
     maxWidth: '86%',
   },
   chipText: { fontSize: 11.5, fontWeight: '800', letterSpacing: 0.6, textTransform: 'uppercase' },

@@ -2,6 +2,7 @@ import { create } from 'zustand';
 import { persist, createJSONStorage } from 'zustand/middleware';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { Reminder, ReminderCategory } from '../types';
+import { isReminderDone } from '../lib/reminders';
 import { effectiveDueTime } from '../lib/date';
 
 interface RemindersState {
@@ -33,6 +34,7 @@ interface RemindersState {
   toggleReminder: (id: string) => void;
   toggleDone: (id: string) => void;
   getUpcoming: () => Reminder[];
+  getOpen: () => Reminder[];
   getNextExam: () => Reminder | null;
 }
 
@@ -88,22 +90,53 @@ export const useRemindersStore = create<RemindersState>()(
 
       toggleDone: (id) =>
         set((state) => ({
-          reminders: state.reminders.map((r) =>
-            r.id === id ? { ...r, done: !r.done } : r
-          ),
+          reminders: state.reminders.map((r) => {
+            if (r.id !== id) return r;
+            // Toggle what the user is actually looking at, not the stored flag.
+            // A repeating reminder ticked yesterday still carries done=true but
+            // shows as outstanding, and reading the raw flag there would untick
+            // something that already looks unticked.
+            const isDone = isReminderDone(r);
+            return { ...r, done: !isDone, completedAt: isDone ? undefined : Date.now() };
+          }),
         })),
+
+      /**
+       * Everything still outstanding, overdue included, oldest first.
+       *
+       * `getUpcoming` drops anything past its due date, which is right for a
+       * "what's coming" list but wrong for a checklist: a thing you failed to
+       * do last week is the first thing you still owe, not the one item the
+       * list should hide.
+       */
+      getOpen: () => {
+        return [...get().reminders]
+          .filter((r) => r.enabled && !isReminderDone(r))
+          .sort(
+            (a, b) =>
+              effectiveDueTime(a.dueDate, a.repeating) - effectiveDueTime(b.dueDate, b.repeating)
+          );
+      },
 
       getUpcoming: () => {
         // Repeating reminders never fall out of the list — they roll to tomorrow.
         return [...get().reminders]
-          .filter((r) => r.enabled && !r.done && (r.repeating || new Date(r.dueDate).getTime() > Date.now()))
+          .filter(
+            (r) =>
+              r.enabled &&
+              !isReminderDone(r) &&
+              (r.repeating || new Date(r.dueDate).getTime() > Date.now())
+          )
           .sort((a, b) => effectiveDueTime(a.dueDate, a.repeating) - effectiveDueTime(b.dueDate, b.repeating));
       },
 
       getNextExam: () => {
         const exams = get()
           .reminders.filter(
-            (r) => r.category === 'Exam' && !r.done && new Date(r.dueDate).getTime() > Date.now()
+            (r) =>
+              r.category === 'Exam' &&
+              !isReminderDone(r) &&
+              new Date(r.dueDate).getTime() > Date.now()
           )
           .sort((a, b) => new Date(a.dueDate).getTime() - new Date(b.dueDate).getTime());
         return exams[0] ?? null;

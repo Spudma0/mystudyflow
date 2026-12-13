@@ -72,6 +72,6 @@ const styles = StyleSheet.create({
   compactRow: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: 12 },
   compactText: { flex: 1 },
   emojiCompact: { fontSize: 24, lineHeight: 29 },
-  timeCompact: { fontSize: 26, fontWeight: '800', fontVariant: ['tabular-nums'], letterSpacing: -0.6 },
+  timeCompact: { fontSize: 26, fontWeight: '800', fontVariant: ['tabular-nums'], letterSpacing: 0.5 },
   conditionsCompact: { fontSize: 11.5, fontWeight: '700', marginTop: 1 },
 });

@@ -1,6 +1,7 @@
 import { Platform } from 'react-native';
 import * as Notifications from 'expo-notifications';
 import { Reminder } from '../types';
+import { isReminderDone } from './reminders';
 
 /**
  * Local reminder notifications.
@@ -67,7 +68,7 @@ export async function syncReminderNotifications(reminders: Reminder[]): Promise<
   const now = Date.now();
 
   for (const r of reminders) {
-    if (!r.enabled || r.done) continue;
+    if (!r.enabled || isReminderDone(r)) continue;
     const due = new Date(r.dueDate);
 
     // Daily personal reminder: fires every day at the chosen time.

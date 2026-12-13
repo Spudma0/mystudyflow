@@ -8,6 +8,7 @@ import { useRemindersStore } from '../store/useRemindersStore';
 import { useWidgetsStore } from '../store/useWidgetsStore';
 import { formatCountdown, formatRelativeDayLabel } from '../lib/date';
 import { Reminder } from '../types';
+import { isReminderDone } from '../lib/reminders';
 import { useNow } from '../lib/useNow';
 
 /**
@@ -33,7 +34,12 @@ export function ExamFocusWidget() {
   const exams = React.useMemo(
     () =>
       reminders
-        .filter((r) => r.category === 'Exam' && !r.done && new Date(r.dueDate).getTime() > now.getTime())
+        .filter(
+          (r) =>
+            r.category === 'Exam' &&
+            !isReminderDone(r, now) &&
+            new Date(r.dueDate).getTime() > now.getTime()
+        )
         .sort((a, b) => new Date(a.dueDate).getTime() - new Date(b.dueDate).getTime()),
     [reminders, now]
   );

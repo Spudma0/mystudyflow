@@ -14,6 +14,7 @@ import { ChooseFormatSheet } from '../../components/ChooseFormatSheet';
 import { useTimetableStore } from '../../store/useTimetableStore';
 import { useRemindersStore } from '../../store/useRemindersStore';
 import { CycleType } from '../../types';
+import { isReminderDone } from '../../lib/reminders';
 import { TimetableStackParamList } from '../../navigation/types';
 import { getWeekdayDates, isSameDate, formatWeekdayShort } from '../../lib/date';
 import { useIsTablet } from '../../lib/useIsTablet';
@@ -117,7 +118,7 @@ export function TimetableScreen({ route, navigation }: Props) {
     if (!selectedDate) return [];
     return reminders
       .filter((r) => {
-        if (r.done || !r.enabled) return false;
+        if (isReminderDone(r) || !r.enabled) return false;
         const due = new Date(r.dueDate);
         return r.repeating || isSameDate(due, selectedDate);
       })
@@ -144,7 +145,7 @@ export function TimetableScreen({ route, navigation }: Props) {
 
       const due: DayEntry[] = reminders
         .filter((r) => {
-          if (r.done || !r.enabled) return false;
+          if (isReminderDone(r) || !r.enabled) return false;
           return r.repeating || isSameDate(new Date(r.dueDate), date);
         })
         .map((r) => {
