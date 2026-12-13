@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Animated,
   Easing,
@@ -60,6 +60,7 @@ import { useTimetableStore } from '../../store/useTimetableStore';
 import { useSubjectDataStore } from '../../store/useSubjectDataStore';
 import { useSubjectProfileStore } from '../../store/useSubjectProfileStore';
 import { LessonMap as LessonMapView } from '../../components/LessonMap';
+import { PlanDivider } from '../../components/PlanDivider';
 import { formatShortDate, formatStudyHM, WEEKDAY_NAMES, nextCycleClassDate } from '../../lib/date';
 import { useNavigation } from '@react-navigation/native';
 import { NativeStackNavigationProp } from '@react-navigation/native-stack';
@@ -153,6 +154,50 @@ export function SubjectDetailScreen({ route, navigation }: Props) {
     if (!subject && navigation.canGoBack()) navigation.goBack();
   }, [subject, navigation]);
 
+  /**
+   * Every plan this subject has had, oldest first, with the side each one
+   * starts its winding on. A plan picks up the alternation where the plan
+   * above it left off, so the track reads as one route rather than several
+   * that happen to be stacked.
+   */
+  const planChain = useMemo(() => {
+    const archived = profile?.archivedPlans ?? [];
+    const all = [
+      ...archived.map((plan) => ({
+        key: `archived-${plan.archivedAt}`,
+        title: plan.lessonMap.title,
+        subtitle: plan.label,
+        lessons: plan.lessonMap.lessons,
+        completedIds: plan.completedLessonIds,
+        archivedAt: plan.archivedAt as number | undefined,
+      })),
+      ...(profile?.lessonMap
+        ? [
+            {
+              key: 'current',
+              title: profile.lessonMap.title,
+              subtitle:
+                profile.exam.hasExam && profile.exam.topicArea
+                  ? `Aimed at: ${profile.exam.topicArea}`
+                  : profile.lessonMap.summary,
+              lessons: profile.lessonMap.lessons,
+              completedIds: profile.completedLessonIds,
+              archivedAt: undefined,
+            },
+          ]
+        : []),
+    ];
+
+    let startsLeft = true;
+    return all.map((plan) => {
+      const startSide: 'left' | 'right' = startsLeft ? 'left' : 'right';
+      // Where this plan's last tile lands decides where the next one begins.
+      const endsLeft = (plan.lessons.length - 1 + (startsLeft ? 0 : 1)) % 2 === 0;
+      startsLeft = !endsLeft;
+      return { ...plan, startSide };
+    });
+  }, [profile]);
+
   if (!subject) {
     return (
       <SafeAreaView style={[styles.safeArea, { backgroundColor: t.base }]} edges={['top']}>
@@ -199,7 +244,16 @@ export function SubjectDetailScreen({ route, navigation }: Props) {
         </TouchableOpacity>
       </View>
 
-      <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
+      {/* Month headings pin themselves as the sessions under them scroll by,
+          so it is always clear which month is on screen. Sticky headers are
+          counted among the ScrollView's own children, which is why everything
+          above the history is gathered into a single one. */}
+      <ScrollView
+        contentContainerStyle={styles.content}
+        showsVerticalScrollIndicator={false}
+        stickyHeaderIndices={sessionMonths.map((_, i) => 1 + i * 2)}
+      >
+        <View>
         <View style={[styles.colorBar, { backgroundColor: subject.color }]} />
         <Text style={[styles.title, { color: t.text }, !subject.teacher && styles.titleNoTeacher]}>
           {subject.name}
@@ -213,44 +267,72 @@ export function SubjectDetailScreen({ route, navigation }: Props) {
           </Text>
         </Card>
 
-        {/* The lesson map, once the subject has been profiled. Tapping through
-            reopens the wizard so the plan can be rebuilt or retargeted. */}
-        {profile?.lessonMap && (
+        {/* Every plan the subject has had, oldest first, each one picking up
+            the track where the last left off. Tapping the live plan's header
+            reopens the wizard; a retired plan's header is just a label. */}
+        {planChain.length > 0 && (
           <Section title="Lesson map">
-            <TouchableOpacity
-              activeOpacity={0.9}
-              onPress={() => navigation.navigate('SubjectProfile', { subjectName })}
-            >
-              <Text style={[styles.planTitle, { color: t.text }]}>{profile.lessonMap.title}</Text>
-              <Text style={[styles.planSummary, { color: t.secondary }]}>
-                {profile.exam.hasExam && profile.exam.topicArea
-                  ? `Aimed at: ${profile.exam.topicArea}`
-                  : profile.lessonMap.summary}
-              </Text>
-            </TouchableOpacity>
+            {planChain.map((plan, i) => {
+              const isCurrent = !plan.archivedAt;
+              const next = planChain[i + 1];
+              return (
+                <View key={plan.key}>
+                  {isCurrent ? (
+                    <TouchableOpacity
+                      activeOpacity={0.9}
+                      onPress={() => navigation.navigate('SubjectProfile', { subjectName })}
+                    >
+                      <Text style={[styles.planTitle, { color: t.text }]}>{plan.title}</Text>
+                      <Text style={[styles.planSummary, { color: t.secondary }]}>
+                        {plan.subtitle}
+                      </Text>
+                    </TouchableOpacity>
+                  ) : (
+                    <View>
+                      <Text style={[styles.planTitle, { color: t.secondary }]}>{plan.title}</Text>
+                      <Text style={[styles.planSummary, { color: t.muted }]}>{plan.subtitle}</Text>
+                    </View>
+                  )}
 
-            {!!lockedNotice && (
-              <View style={[styles.lockedNotice, { backgroundColor: withAlpha(colors.amber, 0.14) }]}>
-                <Ionicons name="lock-closed" size={14} color={colors.amber} />
-                <Text style={[styles.lockedNoticeText, { color: t.text }]}>
-                  Finish the lesson before it to unlock “{lockedNotice}”.
-                </Text>
-              </View>
-            )}
-            <LessonMapView
-              lessons={profile.lessonMap.lessons}
-              completedIds={profile.completedLessonIds}
-              onPressLesson={(lesson) =>
-                navigation.navigate('Lesson', { subjectName, lessonId: lesson.id })
-              }
-              onPressLocked={(lesson) => setLockedNotice(lesson.title)}
-            />
+                  {isCurrent && !!lockedNotice && (
+                    <View
+                      style={[styles.lockedNotice, { backgroundColor: withAlpha(colors.amber, 0.14) }]}
+                    >
+                      <Ionicons name="lock-closed" size={14} color={colors.amber} />
+                      <Text style={[styles.lockedNoticeText, { color: t.text }]}>
+                        Finish the lesson before it to unlock “{lockedNotice}”.
+                      </Text>
+                    </View>
+                  )}
+
+                  <LessonMapView
+                    lessons={plan.lessons}
+                    completedIds={plan.completedIds}
+                    archived={!isCurrent}
+                    startSide={plan.startSide}
+                    continues={!!next}
+                    onPressLesson={(lesson) =>
+                      navigation.navigate('Lesson', {
+                        subjectName,
+                        lessonId: lesson.id,
+                        archivedAt: plan.archivedAt,
+                      })
+                    }
+                    onPressLocked={(lesson) => setLockedNotice(lesson.title)}
+                  />
+
+                  {/* The seam sits between the plan that ended and the one
+                      that replaced it, so it is labelled with what came next. */}
+                  {!!next && <PlanDivider label={next.subtitle || next.title} date={plan.archivedAt} />}
+                </View>
+              );
+            })}
 
             {/* Under the plan, because that is what it changes — and only for
                 a student who chose a deep dive in the first place. It opens
                 the wizard at the focus step rather than back at the textbook,
                 which is settled by now. */}
-            {!profile.exam.hasExam && !!profile.focusArea && (
+            {!profile?.exam.hasExam && !!profile?.focusArea && (
               <TouchableOpacity
                 style={[styles.focusRow, { backgroundColor: withAlpha(t.accent, 0.12) }]}
                 activeOpacity={0.85}
@@ -268,57 +350,58 @@ export function SubjectDetailScreen({ route, navigation }: Props) {
           </Section>
         )}
 
-        <Section title="Study History">
-          {sessionMonths.length === 0 ? (
-            <Text style={[styles.emptyHistory, { color: t.muted }]}>
-              No study sessions yet. Tap “Start Study Session” below to begin.
-            </Text>
-          ) : (
-            sessionMonths.map((month) => {
-              const collapsed = !expandedMonths[month.label];
-              return (
-              <View key={month.label}>
+        <Text style={[styles.sectionTitle, { color: t.muted }]}>Study History</Text>
+        {sessionMonths.length === 0 && (
+          <Text style={[styles.emptyHistory, { color: t.muted }]}>
+            No study sessions yet. Tap “Start Study Session” below to begin.
+          </Text>
+        )}
+        </View>
+
+        {sessionMonths.flatMap((month) => {
+          const collapsed = !expandedMonths[month.label];
+          return [
+            <TouchableOpacity
+              key={`month-${month.label}`}
+              // Opaque, and pulled out to the screen edges: a sticky heading
+              // has the rows it has passed sliding directly beneath it.
+              style={[styles.monthSticky, { backgroundColor: t.base }]}
+              onPress={() => toggleMonth(month.label)}
+              activeOpacity={0.7}
+            >
+              <Text style={[styles.monthLabel, { color: t.text }]}>{month.label}</Text>
+              <Ionicons
+                name={collapsed ? 'chevron-down' : 'chevron-up'}
+                size={26}
+                color={t.accentLight}
+              />
+            </TouchableOpacity>,
+            <Collapsible key={`sessions-${month.label}`} collapsed={!!collapsed}>
+              {month.sessions.map((session) => (
                 <TouchableOpacity
-                  style={styles.monthHeader}
-                  onPress={() => toggleMonth(month.label)}
-                  activeOpacity={0.7}
+                  key={session.id}
+                  style={[styles.sessionRow, { backgroundColor: t.card, borderColor: t.cardBorder }]}
+                  activeOpacity={0.8}
+                  onPress={() => setViewingSession(session)}
                 >
-                  <Text style={[styles.monthLabel, { color: t.text }]}>{month.label}</Text>
-                  <Ionicons
-                    name={collapsed ? 'chevron-down' : 'chevron-up'}
-                    size={26}
-                    color={t.accentLight}
-                  />
-                </TouchableOpacity>
-                <Collapsible collapsed={!!collapsed}>
-                  {month.sessions.map((session) => (
-                  <TouchableOpacity
-                    key={session.id}
-                    style={[styles.sessionRow, { backgroundColor: t.card, borderColor: t.cardBorder }]}
-                    activeOpacity={0.8}
-                    onPress={() => setViewingSession(session)}
-                  >
-                    <Text style={[styles.sessionLine, { color: t.onCard }]} numberOfLines={1}>
-                      <Text style={{ fontWeight: '700' }}>
-                        {new Date(session.endedAt).toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' })}
-                      </Text>
-                      <Text style={{ color: t.onCardMuted }}>
-                        {'  ·  '}{formatStudyHM(session.durationSec)}
-                        {session.topic ? `  ·  ${session.topic}` : ''}
-                      </Text>
+                  <Text style={[styles.sessionLine, { color: t.onCard }]} numberOfLines={1}>
+                    <Text style={{ fontWeight: '700' }}>
+                      {new Date(session.endedAt).toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' })}
                     </Text>
-                    {!!session.noteImageUris?.length && (
-                      <Ionicons name="images-outline" size={16} color={t.accentLight} style={{ marginRight: spacing.sm }} />
-                    )}
-                    <Ionicons name="chevron-forward" size={16} color={t.onCardMuted} />
-                  </TouchableOpacity>
-                  ))}
-                </Collapsible>
-              </View>
-              );
-            })
-          )}
-        </Section>
+                    <Text style={{ color: t.onCardMuted }}>
+                      {'  ·  '}{formatStudyHM(session.durationSec)}
+                      {session.topic ? `  ·  ${session.topic}` : ''}
+                    </Text>
+                  </Text>
+                  {!!session.noteImageUris?.length && (
+                    <Ionicons name="images-outline" size={16} color={t.accentLight} style={{ marginRight: spacing.sm }} />
+                  )}
+                  <Ionicons name="chevron-forward" size={16} color={t.onCardMuted} />
+                </TouchableOpacity>
+              ))}
+            </Collapsible>,
+          ];
+        })}
       </ScrollView>
 
       <View style={styles.footer}>
@@ -469,6 +552,17 @@ const styles = StyleSheet.create({
   blurThumbBadgeText: { fontSize: 11, fontWeight: '800' },
   emptyHistory: { fontSize: 14, lineHeight: 20 },
   monthHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginTop: spacing.md, marginBottom: spacing.sm },
+  // The negative margins cancel the scroll view's own padding so the opaque
+  // band reaches the screen edges; the padding puts the text back where it was.
+  monthSticky: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginHorizontal: -spacing.xl,
+    paddingHorizontal: spacing.xl,
+    paddingTop: spacing.md,
+    paddingBottom: spacing.sm,
+  },
   monthLabel: { fontSize: 19, fontWeight: '800' },
   sessionRow: {
     flexDirection: 'row',

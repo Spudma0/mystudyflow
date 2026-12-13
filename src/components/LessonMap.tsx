@@ -21,9 +21,21 @@ const ROW_H = 150;
 /** How far each tile sits from the centre line. */
 const OFFSET = 0.26;
 
-function LessonIcon({ state, color }: { state: 'done' | 'next' | 'later'; color: string }) {
+function LessonIcon({
+  state,
+  color,
+  archived,
+}: {
+  state: 'done' | 'next' | 'later';
+  color: string;
+  archived?: boolean;
+}) {
   if (state === 'done') return <Ionicons name="checkmark" size={30} color={color} />;
   if (state === 'next') return <Ionicons name="create-outline" size={28} color={color} />;
+  // A padlock in a retired plan would promise it opens once the lesson before
+  // it is done. Nothing in an archived plan unlocks, so it reads as simply
+  // unfinished instead.
+  if (archived) return <Ionicons name="ellipse-outline" size={22} color={color} />;
   return <Ionicons name="lock-closed" size={22} color={color} />;
 }
 
@@ -32,18 +44,36 @@ export function LessonMap({
   completedIds,
   onPressLesson,
   onPressLocked,
+  startSide = 'left',
+  continues = false,
+  archived = false,
 }: {
   lessons: Lesson[];
   completedIds: string[];
   onPressLesson?: (lesson: Lesson) => void;
   /** A later lesson was tapped before the one before it was finished. */
   onPressLocked?: (lesson: Lesson) => void;
+  /**
+   * Which side the first tile sits on. Plans are drawn one after another, so
+   * a plan that follows another has to pick up the alternation where the one
+   * above it left off, or the track would double back on itself.
+   */
+  startSide?: 'left' | 'right';
+  /** Draw a track below the last tile, into the plan that follows this one. */
+  continues?: boolean;
+  /**
+   * A plan that has been retired. Nothing in it is "next" — the route it
+   * described is over — and nothing is locked, because there is no longer an
+   * order to keep to.
+   */
+  archived?: boolean;
 }) {
   const t = useBaseTheme();
   const done = new Set(completedIds);
 
-  // The first unfinished lesson is the one being pointed at.
-  const nextIndex = lessons.findIndex((l) => !done.has(l.id));
+  // The first unfinished lesson is the one being pointed at. An archived plan
+  // points at nothing: -1 never matches an index.
+  const nextIndex = archived ? -1 : lessons.findIndex((l) => !done.has(l.id));
 
   const stateOf = (lesson: Lesson, i: number): 'done' | 'next' | 'later' =>
     done.has(lesson.id) ? 'done' : i === nextIndex ? 'next' : 'later';
@@ -52,9 +82,10 @@ export function LessonMap({
     <View style={styles.wrap}>
       {lessons.map((lesson, i) => {
         const state = stateOf(lesson, i);
-        // Alternate sides, starting on the left.
-        const left = i % 2 === 0;
-        const nextLeft = (i + 1) % 2 === 0;
+        // Alternate sides, continuing the swing of whatever came before.
+        const flip = startSide === 'right' ? 1 : 0;
+        const left = (i + flip) % 2 === 0;
+        const nextLeft = (i + 1 + flip) % 2 === 0;
         const isLast = i === lessons.length - 1;
 
         const tint =
@@ -69,7 +100,7 @@ export function LessonMap({
         return (
           <View key={lesson.id} style={styles.row}>
             {/* The track to the following lesson, drawn behind the tiles. */}
-            {!isLast && (
+            {(!isLast || continues) && (
               <Connector
                 fromLeft={left}
                 toLeft={nextLeft}
@@ -80,7 +111,11 @@ export function LessonMap({
             <View style={[styles.tileRow, left ? styles.alignLeft : styles.alignRight]}>
               <TouchableOpacity
                 activeOpacity={0.85}
-                onPress={() => (state === 'later' ? onPressLocked?.(lesson) : onPressLesson?.(lesson))}
+                onPress={() =>
+                  state === 'later' && !archived
+                    ? onPressLocked?.(lesson)
+                    : onPressLesson?.(lesson)
+                }
                 style={styles.tileTap}
               >
                 <View
@@ -90,14 +125,18 @@ export function LessonMap({
                     state === 'next' && { shadowColor: t.accent, ...styles.tileGlow },
                   ]}
                 >
-                  <LessonIcon state={state} color={tint} />
+                  <LessonIcon state={state} color={tint} archived={archived} />
                 </View>
 
                 <Text
                   style={[styles.step, { color: state === 'later' ? t.muted : tint }]}
                   numberOfLines={1}
                 >
-                  {state === 'done' ? 'Completed' : `Lesson ${i + 1}`}
+                  {state === 'done'
+                    ? 'Completed'
+                    : archived
+                    ? 'Not finished'
+                    : `Lesson ${i + 1}`}
                 </Text>
                 <Text
                   style={[styles.title, { color: state === 'later' ? t.secondary : t.text }]}

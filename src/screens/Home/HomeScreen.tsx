@@ -33,13 +33,15 @@ import { DateWidget } from '../../components/DateWidget';
 import { ChecklistWidget } from '../../components/ChecklistWidget';
 import { ExamFocusWidget } from '../../components/ExamFocusWidget';
 import { WidgetSettingsSheet } from '../../components/WidgetSettingsSheet';
-import { formatDayLeftLabel, formatHeaderDate, todayWeekdayName, formatTimeLabel, daysUntil, formatShortDate, formatTimeOfDay, timeGreeting } from '../../lib/date';
+import { formatHeaderDate, todayWeekdayName, formatTimeLabel, daysUntil, formatTimeOfDay, timeGreeting } from '../../lib/date';
 import { useAuthStore } from '../../store/useAuthStore';
 import { RootTabParamList, HomeStackParamList } from '../../navigation/types';
 import { ClassEntry } from '../../types';
 import { TabletNowCard } from '../../components/tablet/TabletNowCard';
 import { TabletStudyStats } from '../../components/tablet/TabletStudyStats';
 import { TabletJumpBackIn } from '../../components/tablet/TabletJumpBackIn';
+import { TabletChecklist } from '../../components/tablet/TabletChecklist';
+import { TabletWeekBars } from '../../components/tablet/TabletWeekBars';
 
 /**
  * Widgets small enough to be re-cut as short wide tiles in the tablet hero's
@@ -89,21 +91,6 @@ function initialsOf(fullName?: string, email?: string): string {
   const source = (fullName ?? '').trim() || (email ?? '');
   const parts = source.split(/[\s@.]+/).filter(Boolean).slice(0, 2);
   return parts.map((p) => p[0]?.toUpperCase() ?? '').join('') || '?';
-}
-
-// Side-bar accent colour per reminder category: exam=pink, assignment=orange, personal=green.
-function reminderAccentColor(category: string): string {
-  if (category === 'Exam') return colors.rose;
-  if (category === 'Personal') return colors.green;
-  return colors.amber;
-}
-
-// Urgency pill colour by days until due: ≤2d red, 3–5d amber, 6d+ green.
-function urgencyStyle(dueDate: string): { color: string; bg: string } {
-  const d = daysUntil(dueDate);
-  if (d <= 2) return { color: colors.danger, bg: colors.dangerBg };
-  if (d <= 5) return { color: colors.amber, bg: colors.amberBg };
-  return { color: colors.green, bg: 'rgba(34, 197, 94, 0.14)' };
 }
 
 function timeToMinutes(time24: string): number | null {
@@ -163,7 +150,6 @@ export function HomeScreen() {
   const getSubjects = useTimetableStore((s) => s.getSubjects);
 
   const reminders = useRemindersStore((s) => s.reminders);
-  const getUpcoming = useRemindersStore((s) => s.getUpcoming);
 
   const bySubject = useSubjectDataStore((s) => s.bySubject); // subscribed so streak/dots refresh when sessions log
   const getOverallStreak = useSubjectDataStore((s) => s.getOverallStreak);
@@ -214,7 +200,6 @@ export function HomeScreen() {
   // actually has study to show — otherwise the pill hugs the date numbers.
   const showDots = calendarDays.some((d) => getStudiedSubjectsOn(d).length > 0);
 
-  const upcomingReminders = getUpcoming();
   // Next exam (soonest upcoming) + whole days until it, for the home stat button.
   const nextExam =
     [...reminders]
@@ -387,20 +372,37 @@ export function HomeScreen() {
         </Text>
         <View style={[styles.timelineCard, { backgroundColor: c.color }]}>
           <Text style={styles.timelineName}>{c.name || 'Untitled Class'}</Text>
-          <View style={styles.timelineDivider} />
-          <View style={styles.timelineMetaRow}>
-            <Ionicons name="time-outline" size={13} color="rgba(255,255,255,0.85)" />
-            <Text style={styles.timelineMeta}>
-              {c.startTime}{c.endTime ? `– ${c.endTime}` : ''}
+          {isTablet ? (
+            // One line of detail rather than three: at two columns the card is
+            // wide enough that a rule and two icon rows are just padding, and
+            // the schedule reads faster as a list of names.
+            <Text style={styles.timelineMetaLine} numberOfLines={1}>
+              {[
+                c.startTime ? `${c.startTime}${c.endTime ? `–${c.endTime}` : ''}` : '',
+                c.room,
+                c.teacher,
+              ]
+                .filter(Boolean)
+                .join(' · ')}
             </Text>
-          </View>
-          {Boolean(c.room || c.teacher) && (
-            <View style={styles.timelineMetaRow}>
-              <Ionicons name="location-outline" size={13} color="rgba(255,255,255,0.85)" />
-              <Text style={styles.timelineMeta}>
-                {[c.room, c.teacher].filter(Boolean).join(' · ')}
-              </Text>
-            </View>
+          ) : (
+            <>
+              <View style={styles.timelineDivider} />
+              <View style={styles.timelineMetaRow}>
+                <Ionicons name="time-outline" size={13} color="rgba(255,255,255,0.85)" />
+                <Text style={styles.timelineMeta}>
+                  {c.startTime}{c.endTime ? `– ${c.endTime}` : ''}
+                </Text>
+              </View>
+              {Boolean(c.room || c.teacher) && (
+                <View style={styles.timelineMetaRow}>
+                  <Ionicons name="location-outline" size={13} color="rgba(255,255,255,0.85)" />
+                  <Text style={styles.timelineMeta}>
+                    {[c.room, c.teacher].filter(Boolean).join(' · ')}
+                  </Text>
+                </View>
+              )}
+            </>
           )}
         </View>
       </View>
@@ -649,58 +651,15 @@ export function HomeScreen() {
             ))
           )}
 
-          {/* Heading and all, this section is only here when it has something
-              to say — an empty one is a line of furniture reading "nothing
-              here". Jump Back In already works this way, so the two behave
-              alike. The Reminders tab is still a tap away below. */}
-          {upcomingReminders.length > 0 && (
-            <>
-            <View style={styles.sectionHeaderRow}>
-              <Text style={[styles.sectionLabel, { color: t.muted }]}>UPCOMING REMINDERS</Text>
-              <TouchableOpacity onPress={() => navigation.navigate('RemindersTab')}>
-                <Text style={[styles.seeAll, { color: t.accentLight }]}>See all</Text>
-              </TouchableOpacity>
+          {/* The check list and the week's shape, side by side. These replaced
+              the Upcoming Reminders section that used to sit here: that one
+              restated the reminders tab without being able to tick anything
+              off, and left the right half of a tablet empty while doing it. */}
+          {isTablet && (
+            <View style={styles.panelRow}>
+              <TabletChecklist onSeeAll={() => navigation.navigate('RemindersTab')} />
+              <TabletWeekBars />
             </View>
-            <View style={isTablet ? styles.reminderGrid : undefined}>
-            {upcomingReminders.map((r) => {
-              // Repeating reminders aren't "urgent" — they just recur, so they get
-              // the neutral Personal colour rather than the red/amber/green scale.
-              const urgency = r.repeating
-                ? { color: colors.teal, bg: colors.tealBg }
-                : urgencyStyle(r.dueDate);
-              return (
-                <View
-                  key={r.id}
-                  style={[
-                    styles.reminderCard,
-                    isTablet && styles.reminderCardHalf,
-                    { backgroundColor: t.card, borderWidth: 1, borderColor: t.cardBorder },
-                  ]}
-                >
-                  <View style={[styles.reminderAccent, { backgroundColor: reminderAccentColor(r.category) }]} />
-                  <View style={styles.reminderBody}>
-                    <View style={styles.reminderTopRow}>
-                      <Text style={[styles.reminderTitle, { color: t.onCard }]} numberOfLines={1}>
-                        {r.title}
-                      </Text>
-                      <View style={[styles.reminderPill, { backgroundColor: urgency.bg }]}>
-                        <Text style={[styles.reminderPillText, { color: urgency.color }]}>
-                          {r.repeating ? 'Daily' : formatDayLeftLabel(r.dueDate).replace(' left', '')}
-                        </Text>
-                      </View>
-                    </View>
-                    <View style={[styles.reminderDivider, { backgroundColor: t.cardBorder }]} />
-                    <Text style={[styles.reminderDue, { color: t.onCardMuted }]}>
-                      {r.repeating
-                        ? `Every day at ${formatTimeOfDay(r.dueDate)}`
-                        : `Due on ${formatShortDate(r.dueDate)}`}
-                    </Text>
-                  </View>
-                </View>
-              );
-            })}
-            </View>
-            </>
           )}
 
           {isTablet && (
@@ -852,7 +811,7 @@ const styles = StyleSheet.create({
   railLabel: { fontSize: 11.5, fontWeight: '700', marginTop: 1 },
   railLabelTall: { textAlign: 'center' },
   // --- Tablet schedule + reminders ---
-  scheduleColumns: { flexDirection: 'row', gap: spacing.xl },
+  scheduleColumns: { flexDirection: 'row', gap: spacing.md },
   scheduleColumn: { flex: 1 },
   columnLabel: {
     fontSize: 11,
@@ -860,14 +819,11 @@ const styles = StyleSheet.create({
     letterSpacing: 1.4,
     marginBottom: spacing.md,
   },
-  reminderGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.md },
-  reminderCardHalf: {
-    // Half the row minus the gap. Set through flexBasis so a lone reminder
-    // keeps the same width as one in a pair rather than stretching.
-    flexGrow: 0,
-    flexShrink: 0,
-    flexBasis: '48.6%',
-    marginBottom: 0,
+  panelRow: {
+    flexDirection: 'row',
+    gap: spacing.md,
+    marginTop: spacing.xl,
+    marginBottom: spacing.xl,
   },
   // --- Collapsed sticky header ---
   sticky: { position: 'absolute', top: 0, left: 0, right: 0 },
@@ -974,6 +930,12 @@ const styles = StyleSheet.create({
   timelineName: { color: '#FFFFFF', fontWeight: '800', fontSize: 15 },
   timelineDivider: { height: 1, borderRadius: 1, backgroundColor: 'rgba(255,255,255,0.28)', marginVertical: spacing.sm },
   timelineMetaRow: { flexDirection: 'row', alignItems: 'center', gap: 5, marginTop: 2 },
+  timelineMetaLine: {
+    color: 'rgba(255,255,255,0.88)',
+    fontSize: 13,
+    fontWeight: '600',
+    marginTop: 6,
+  },
   timelineMeta: { color: 'rgba(255,255,255,0.9)', fontSize: 12, fontWeight: '600' },
   sectionHeaderRow: {
     flexDirection: 'row',
@@ -982,31 +944,4 @@ const styles = StyleSheet.create({
     marginTop: spacing.xxl,
   },
   seeAll: { color: colors.purpleLight, fontWeight: '700', fontSize: 14 },
-  reminderCard: {
-    flexDirection: 'row',
-    alignItems: 'stretch',
-    backgroundColor: colors.card,
-    borderRadius: radii.lg,
-    padding: spacing.lg,
-    marginBottom: spacing.md,
-    overflow: 'hidden',
-  },
-  reminderAccent: {
-    width: 4,
-    alignSelf: 'stretch',
-    borderRadius: 2,
-    marginRight: spacing.md,
-  },
-  reminderBody: { flex: 1 },
-  reminderTopRow: { flexDirection: 'row', alignItems: 'center' },
-  reminderTitle: { flex: 1, color: colors.textPrimary, fontWeight: '700', fontSize: 15, marginRight: spacing.sm },
-  reminderPill: {
-    backgroundColor: colors.dangerBg,
-    borderRadius: radii.pill,
-    paddingHorizontal: spacing.md,
-    paddingVertical: 6,
-  },
-  reminderPillText: { color: colors.danger, fontWeight: '800', fontSize: 12 },
-  reminderDivider: { height: 1, borderRadius: 1, marginVertical: spacing.sm },
-  reminderDue: { fontSize: 12, fontWeight: '600' },
 });

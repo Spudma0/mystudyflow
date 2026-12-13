@@ -212,7 +212,11 @@ export function TabletStudyStats({
                 caption={useWeek ? 'THIS WEEK' : 'ALL TIME'}
                 centreLabel={formatStudyHM(donutTotal).replace(/ \d+m$/, '')}
               />
-              <View style={styles.grow}>
+              <View style={styles.key}>
+                {/* The "+N more" line below would otherwise push the names up
+                    off the ring's midline. An empty line of the same height
+                    above them puts the column back in balance. */}
+                {donutTotals.length > 5 && <View style={styles.keyBalance} />}
                 {donutTotals.slice(0, 5).map((s) => (
                   <View key={s.name} style={styles.keyRow}>
                     <View style={[styles.swatch, { backgroundColor: s.color }]} />
@@ -318,6 +322,9 @@ const styles = StyleSheet.create({
   keyRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.md, paddingVertical: 7 },
   keyName: { flex: 1, fontSize: 14.5, fontWeight: '700' },
   keyValue: { fontSize: 13.5, fontWeight: '800' },
+  key: { flex: 1, justifyContent: 'center' },
+  /** Matches keyMore's line box plus its margin. */
+  keyBalance: { height: 15 + 7 },
   keyMore: { fontSize: 12.5, fontWeight: '700', marginTop: 7, marginLeft: 11 + 12 },
   topicRow: { marginTop: spacing.md },
   topicLabels: { flexDirection: 'row', justifyContent: 'space-between', marginBottom: 6 },

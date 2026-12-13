@@ -1,7 +1,7 @@
 import { create } from 'zustand';
 import { persist, createJSONStorage } from 'zustand/middleware';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { LessonContent, LessonMap, SubjectProfile } from '../types';
+import { ArchivedPlan, LessonContent, LessonMap, SubjectProfile } from '../types';
 
 /**
  * One profile per subject: the textbook it's taught from, what the scan found
@@ -29,6 +29,17 @@ interface SubjectProfileState {
   deleteProfile: (subjectName: string) => void;
 }
 
+/**
+ * What a plan was aimed at, in a few words, for the divider that marks where
+ * it gave way to the next one. Falls back to the plan's own title, which is
+ * always set, so a divider is never left blank.
+ */
+function planLabel(profile: SubjectProfile): string {
+  if (profile.exam?.hasExam && profile.exam.topicArea) return profile.exam.topicArea;
+  if (profile.focusArea) return profile.focusArea;
+  return profile.lessonMap?.title ?? 'Earlier plan';
+}
+
 export const useSubjectProfileStore = create<SubjectProfileState>()(
   persist(
     (set, get) => ({
@@ -41,9 +52,43 @@ export const useSubjectProfileStore = create<SubjectProfileState>()(
       hasProfile: (subjectName) => Boolean(get().bySubject[subjectName]?.scan?.units?.length),
 
       saveProfile: (profile) =>
-        set((state) => ({
-          bySubject: { ...state.bySubject, [profile.subjectName]: profile },
-        })),
+        set((state) => {
+          const previous = state.bySubject[profile.subjectName];
+          // Rebuilding writes a whole new profile, so the plan being replaced
+          // would otherwise be gone. Keep it, with the progress it had at the
+          // moment it was retired — the incoming profile's completion list is
+          // empty by design and says nothing about the work already done.
+          const retired: ArchivedPlan[] = [];
+          if (previous?.lessonMap && previous.lessonMap.lessons.length > 0) {
+            // Only this plan's lessons, not the whole content map — a
+            // subject rebuilt several times would otherwise carry every
+            // earlier plan's bodies forward into each new archive entry.
+            const ids = new Set(previous.lessonMap.lessons.map((l) => l.id));
+            const lessonContent: Record<string, LessonContent> = {};
+            Object.entries(previous.lessonContent ?? {}).forEach(([id, body]) => {
+              if (ids.has(id)) lessonContent[id] = body;
+            });
+            retired.push({
+              lessonMap: previous.lessonMap,
+              completedLessonIds: previous.completedLessonIds ?? [],
+              lessonContent,
+              label: planLabel(previous),
+              archivedAt: Date.now(),
+            });
+          }
+          const archivedPlans = [...(previous?.archivedPlans ?? []), ...retired];
+          return {
+            bySubject: {
+              ...state.bySubject,
+              [profile.subjectName]: {
+                ...profile,
+                // A caller that already built its own history wins; otherwise
+                // carry the subject's forward.
+                archivedPlans: profile.archivedPlans ?? archivedPlans,
+              },
+            },
+          };
+        }),
 
       setLessonMap: (subjectName, lessonMap) =>
         set((state) => {

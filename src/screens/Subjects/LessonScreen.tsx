@@ -143,16 +143,29 @@ function shuffleWithSeed<T>(items: T[], seed: number): T[] {
  */
 export function LessonScreen({ route, navigation }: Props) {
   const t = useBaseTheme();
-  const { subjectName, lessonId } = route.params;
+  const { subjectName, lessonId, archivedAt } = route.params;
 
   const profile = useSubjectProfileStore((s) => s.bySubject[subjectName]);
   const completeLesson = useSubjectProfileStore((s) => s.completeLesson);
   const toggleFlagged = useSubjectProfileStore((s) => s.toggleFlagged);
 
-  const lesson = profile?.lessonMap?.lessons.find((l) => l.id === lessonId);
-  const content = profile?.lessonContent?.[lessonId];
+  // A lesson from a retired plan is read from that plan's own archive: the
+  // live profile has long since been rebuilt around a different map, and ids
+  // are reused between builds, so looking it up there would open the wrong
+  // lesson rather than none at all.
+  const archived = archivedAt
+    ? profile?.archivedPlans?.find((p) => p.archivedAt === archivedAt)
+    : undefined;
+  const readOnly = !!archived;
+
+  const lesson = archived
+    ? archived.lessonMap.lessons.find((l) => l.id === lessonId)
+    : profile?.lessonMap?.lessons.find((l) => l.id === lessonId);
+  const content = archived ? archived.lessonContent?.[lessonId] : profile?.lessonContent?.[lessonId];
   const flagged = profile?.flagged ?? [];
-  const isDone = !!profile?.completedLessonIds.includes(lessonId);
+  const isDone = archived
+    ? archived.completedLessonIds.includes(lessonId)
+    : !!profile?.completedLessonIds.includes(lessonId);
   // What a perfect run is worth, shown up front so the reward is visible
   // before the work rather than after it.
   const lessonXp = maxXpForLesson(lesson?.durationMin ?? 0);
@@ -437,8 +450,11 @@ export function LessonScreen({ route, navigation }: Props) {
               icon="checkmark"
               onPress={() => {
                 // Recorded here rather than on the way out, so the summary
-                // screen shows what was actually banked.
-                completeLesson(subjectName, lessonId, accuracy);
+                // screen shows what was actually banked. A lesson from a
+                // retired plan banks nothing: its XP was settled when the
+                // plan was live, and the current plan's progress is not its
+                // to move.
+                if (!readOnly) completeLesson(subjectName, lessonId, accuracy);
                 setMode('complete');
               }}
             />

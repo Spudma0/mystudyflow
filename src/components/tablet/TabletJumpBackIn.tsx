@@ -112,7 +112,8 @@ export function TabletJumpBackIn({
 }
 
 const styles = StyleSheet.create({
-  row: { flexDirection: 'row', gap: spacing.lg },
+  // The same gap every other row of tablet panels uses.
+  row: { flexDirection: 'row', gap: spacing.md },
   sectionLabel: {
     fontSize: 12,
     fontWeight: '700',

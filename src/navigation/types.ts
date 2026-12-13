@@ -35,7 +35,12 @@ export type SubjectsStackParamList = {
    */
   SubjectProfile: { subjectName: string; startAt?: 'focus' };
   /** One lesson from a subject's plan: the teaching, then the questions. */
-  Lesson: { subjectName: string; lessonId: string };
+  /**
+   * `archivedAt` names a retired plan, and opens the lesson from that plan's
+   * own archive. Absent means the lesson belongs to the subject's current
+   * plan, which is the ordinary case.
+   */
+  Lesson: { subjectName: string; lessonId: string; archivedAt?: number };
 };
 
 export type RemindersStackParamList = {

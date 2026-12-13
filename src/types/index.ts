@@ -199,4 +199,33 @@ export interface SubjectProfile {
   /** Questions kept for review, newest last. */
   flagged: FlaggedQuestion[];
   completedAt: number;
+  /**
+   * Plans the student has already worked through, oldest first.
+   *
+   * Rebuilding a subject replaces the lesson map wholesale — a new focus
+   * produces different lessons, so progress cannot carry over. That used to
+   * mean the old plan simply vanished along with the evidence of the work
+   * done on it. It is archived here instead, and the subject screen shows the
+   * plans in sequence so the route reads as one continuous path.
+   */
+  archivedPlans?: ArchivedPlan[];
+}
+
+/**
+ * A finished plan, kept for the record.
+ *
+ * It carries its own completion list rather than sharing the profile's,
+ * because the live list is reset the moment a new plan is built. It carries
+ * its own lesson content for the same reason: without it an archived lesson
+ * would open to an empty page, and the point of keeping the plan is being
+ * able to look back at the work.
+ */
+export interface ArchivedPlan {
+  lessonMap: LessonMap;
+  completedLessonIds: string[];
+  /** The bodies of this plan's lessons, keyed by lesson id. */
+  lessonContent: Record<string, LessonContent>;
+  /** What the plan was aimed at, for the divider's label. */
+  label: string;
+  archivedAt: number;
 }
