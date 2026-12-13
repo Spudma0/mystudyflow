@@ -9,7 +9,7 @@ import { TABLET_MAX_WIDTH, TABLET_MIN_WIDTH } from './src/lib/useIsTablet';
 import { RootNavigator } from './src/navigation/RootNavigator';
 import { useRemindersStore } from './src/store/useRemindersStore';
 import { syncReminderNotifications } from './src/lib/notifications';
-import { seedShowcase, renameSubject } from './src/dev/showcaseSeed';
+import { seedShowcase, seedStudyHistory, renameSubject } from './src/dev/showcaseSeed';
 import { useSubjectProfileStore } from './src/store/useSubjectProfileStore';
 
 // Development only: lets the demo data be loaded from a console, without
@@ -19,6 +19,7 @@ import { useSubjectProfileStore } from './src/store/useSubjectProfileStore';
 if (__DEV__) {
   Object.assign(globalThis as Record<string, unknown>, {
     seedShowcase,
+    seedStudyHistory,
     renameSubject,
     stores: { subjectProfiles: useSubjectProfileStore },
   });

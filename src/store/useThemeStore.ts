@@ -31,6 +31,24 @@ export const CARD_COLOR_PALETTE: BaseColorOption[] = [
 ];
 
 /** Accent / highlight colours (the top-left of the home tile + app-wide accent). */
+/**
+ * Swatches whose hex has been retuned, old → new.
+ *
+ * Rose was #EC4899, which on a tablet's wide tile washed out across the
+ * gradient. The deeper #E8188A is the same hue and saturation, two steps
+ * darker, and holds its colour at size. Anyone already on the old value is
+ * moved with the swatch rather than being left on a colour that no longer
+ * matches anything in the picker.
+ */
+const RETUNED_COLORS: Record<string, string> = {
+  '#EC4899': '#E8188A',
+};
+
+/** The current hex for a stored colour, following any retune. */
+export function currentSwatch(color: string): string {
+  return RETUNED_COLORS[color.toUpperCase()] ?? color;
+}
+
 export const ACCENT_COLOR_PALETTE: BaseColorOption[] = [
   { name: 'Purple', color: '#8B5CF6' },
   { name: 'Indigo', color: '#6366F1' },
@@ -39,7 +57,7 @@ export const ACCENT_COLOR_PALETTE: BaseColorOption[] = [
   { name: 'Green', color: '#22C55E' },
   { name: 'Amber', color: '#F59E0B' },
   { name: 'Orange', color: '#F97316' },
-  { name: 'Rose', color: '#EC4899' },
+  { name: 'Rose', color: '#E8188A' },
   { name: 'Red', color: '#EF4444' },
   { name: 'Cyan', color: '#06B6D4' },
 ];
@@ -134,6 +152,21 @@ export const useThemeStore = create<ThemeState>()(
     {
       name: 'studyflow-theme',
       storage: createJSONStorage(() => AsyncStorage),
+      version: 1,
+      // Saved themes predate the retune, so their colours are mapped forward
+      // on load. Anything the map doesn't mention — a colour from an older
+      // palette, say — is left exactly as it was.
+      migrate: (persisted) => {
+        const state = persisted as Partial<ThemeState> | undefined;
+        if (!state) return persisted as ThemeState;
+        return {
+          ...state,
+          accentColor: state.accentColor ? currentSwatch(state.accentColor) : state.accentColor,
+          baseColor: state.baseColor ? currentSwatch(state.baseColor) : state.baseColor,
+          bgColor: state.bgColor ? currentSwatch(state.bgColor) : state.bgColor,
+          cardColor: state.cardColor ? currentSwatch(state.cardColor) : state.cardColor,
+        } as ThemeState;
+      },
     }
   )
 );

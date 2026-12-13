@@ -1,3 +1,4 @@
+import { NavigatorScreenParams } from '@react-navigation/native';
 import { CycleType } from '../types';
 
 export type RootStackParamList = {
@@ -8,7 +9,8 @@ export type RootStackParamList = {
 export type RootTabParamList = {
   HomeTab: undefined;
   TimetableTab: undefined;
-  SubjectsTab: undefined;
+  /** Carries its stack's params so Home can open a subject or a lesson directly. */
+  SubjectsTab: NavigatorScreenParams<SubjectsStackParamList> | undefined;
   RemindersTab: undefined;
   ProfileTab: undefined;
 };

@@ -95,18 +95,45 @@ export function useWeather(): Weather | null {
   return weather;
 }
 
+/** How a condition is shown: a weather emoji and a short word for it. */
+export interface WeatherLook {
+  emoji: string;
+  /** Lower case, kept short enough to sit on one line in a narrow tile. */
+  label: string;
+}
+
 /**
- * The glyph for a WMO weather code.
+ * The emoji and wording for a WMO weather code.
  *
- * The codes are grouped rather than mapped one to one: the icon set has no
- * separate drizzle or freezing-rain symbol, and at this size the distinction
- * would not read anyway.
+ * The codes are grouped rather than mapped one to one — there is no emoji that
+ * distinguishes drizzle from light rain, and at this size the distinction
+ * would not read anyway. Only emoji from Unicode 8 and earlier are used, so
+ * every one of them has a real glyph on both platforms rather than falling
+ * back to a blank box.
  */
-export function weatherIcon(code: number, isDay: boolean): string {
-  if (code === 0) return isDay ? 'sunny' : 'moon';
-  if (code === 1 || code === 2) return isDay ? 'partly-sunny' : 'cloudy-night';
-  if (code === 3 || code === 45 || code === 48) return 'cloudy';
-  if (code >= 95) return 'thunderstorm';
-  if ((code >= 71 && code <= 77) || code === 85 || code === 86) return 'snow';
-  return 'rainy';
+export function weatherLook(code: number, isDay: boolean): WeatherLook {
+  if (code === 0) return { emoji: isDay ? '\u2600\uFE0F' : '\uD83C\uDF19', label: 'clear' };
+  if (code === 1) return { emoji: isDay ? '\uD83C\uDF24\uFE0F' : '\uD83C\uDF19', label: 'mostly clear' };
+  if (code === 2) return { emoji: isDay ? '\u26C5' : '\u2601\uFE0F', label: 'partly cloudy' };
+  if (code === 3) return { emoji: '\u2601\uFE0F', label: 'overcast' };
+  if (code === 45 || code === 48) return { emoji: '\uD83C\uDF2B\uFE0F', label: 'fog' };
+  if (code >= 95) return { emoji: '\u26C8\uFE0F', label: 'storm' };
+  if ((code >= 71 && code <= 77) || code === 85 || code === 86)
+    return { emoji: '\uD83C\uDF28\uFE0F', label: 'snow' };
+  if (code >= 80 && code <= 82) return { emoji: '\uD83C\uDF26\uFE0F', label: 'showers' };
+  if (code >= 51 && code <= 57) return { emoji: '\uD83C\uDF26\uFE0F', label: 'drizzle' };
+  return { emoji: '\uD83C\uDF27\uFE0F', label: 'rain' };
+}
+
+/**
+ * What the sky is doing by the clock alone.
+ *
+ * Used until a real reading arrives, and for good if location is refused or
+ * there is no network — the widget should never sit there with a blank space
+ * where the emoji goes. No label, because the hour is not evidence of weather.
+ */
+export function skyEmoji(hour: number): string {
+  if (hour >= 7 && hour < 17) return '\u2600\uFE0F';
+  if (hour >= 5 && hour < 20) return '\u26C5';
+  return '\uD83C\uDF19';
 }

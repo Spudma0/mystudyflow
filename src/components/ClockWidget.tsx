@@ -1,49 +1,77 @@
 import React from 'react';
 import { StyleSheet, Text, View } from 'react-native';
-import { Ionicons } from '@expo/vector-icons';
 import { useBaseTheme } from '../theme/useBaseTheme';
 import { useNow } from '../lib/useNow';
-import { useWeather, weatherIcon } from '../lib/useWeather';
+import { useWeather, weatherLook, skyEmoji } from '../lib/useWeather';
 
 const MINUTE = 60 * 1000;
 
 /**
- * Where the sun is, by the clock alone.
+ * The time of day under the current weather where the device is.
  *
- * Used until the real conditions arrive, and for good if location is refused
- * or there is no network — the widget should never sit there with a blank
- * space where the icon goes.
+ * `compact` puts the emoji beside the time instead of above it, for the hero
+ * rail — the same two readings, laid out for a tile that is wide and short.
  */
-function skyIcon(hour: number): keyof typeof Ionicons.glyphMap {
-  if (hour >= 7 && hour < 17) return 'sunny';
-  if (hour >= 5 && hour < 20) return 'partly-sunny';
-  return 'moon';
-}
-
-/** The time of day under the current weather where the device is. */
-export function ClockWidget() {
+export function ClockWidget({ compact = false }: { compact?: boolean }) {
   const t = useBaseTheme();
   const now = useNow(MINUTE);
   const weather = useWeather();
 
   const time = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
-  const icon = weather
-    ? (weatherIcon(weather.code, weather.isDay) as keyof typeof Ionicons.glyphMap)
-    : skyIcon(now.getHours());
+  const look = weather ? weatherLook(weather.code, weather.isDay) : null;
+
+  const emoji = (
+    <Text
+      style={compact ? styles.emojiCompact : styles.emoji}
+      allowFontScaling={false}
+    >
+      {look ? look.emoji : skyEmoji(now.getHours())}
+    </Text>
+  );
+  const conditions =
+    weather && look ? (
+      <Text
+        style={[compact ? styles.conditionsCompact : styles.conditions, { color: t.onTileMuted }]}
+        numberOfLines={1}
+      >
+        {weather.temperature}° {look.label}
+      </Text>
+    ) : null;
+
+  if (compact) {
+    return (
+      <View style={styles.compactRow}>
+        {emoji}
+        <View style={styles.compactText}>
+          <Text style={[styles.timeCompact, { color: t.onTile }]} numberOfLines={1}>
+            {time}
+          </Text>
+          {conditions}
+        </View>
+      </View>
+    );
+  }
 
   return (
     <View style={styles.wrap}>
-      <Ionicons name={icon} size={34} color={t.onTile} />
+      {emoji}
       <Text style={[styles.time, { color: t.onTile }]}>{time}</Text>
-      {weather ? (
-        <Text style={[styles.temperature, { color: t.onTileMuted }]}>{weather.temperature}°</Text>
-      ) : null}
+      {conditions}
     </View>
   );
 }
 
 const styles = StyleSheet.create({
   wrap: { alignItems: 'center', justifyContent: 'center', gap: 4 },
+  // Emoji carry their own colour, so this one is deliberately not themed.
+  // Font scaling is off: at the largest accessibility sizes the glyph alone
+  // would push the time out of the tile.
+  emoji: { fontSize: 30, lineHeight: 36 },
   time: { fontSize: 26, fontWeight: '800', fontVariant: ['tabular-nums'], letterSpacing: 0.5 },
-  temperature: { fontSize: 12, fontWeight: '700', marginTop: -2 },
+  conditions: { fontSize: 12, fontWeight: '700', marginTop: -2 },
+  compactRow: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: 12 },
+  compactText: { flex: 1 },
+  emojiCompact: { fontSize: 24, lineHeight: 29 },
+  timeCompact: { fontSize: 26, fontWeight: '800', fontVariant: ['tabular-nums'], letterSpacing: -0.6 },
+  conditionsCompact: { fontSize: 11.5, fontWeight: '700', marginTop: 1 },
 });

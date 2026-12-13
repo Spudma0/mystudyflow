@@ -1,4 +1,4 @@
-import React, { useCallback, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Animated, Pressable, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { LinearGradient } from 'expo-linear-gradient';
@@ -8,6 +8,7 @@ import { BottomTabNavigationProp } from '@react-navigation/bottom-tabs';
 import { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { colors, radii, spacing } from '../../theme/theme';
 import { useBaseTheme } from '../../theme/useBaseTheme';
+import { withAlpha } from '../../store/useThemeStore';
 import { LineGridBackground } from '../../components/LineGridBackground';
 import { Avatar } from '../../components/Avatar';
 import { StreakFlame } from '../../components/StreakFlame';
@@ -35,6 +36,43 @@ import { WidgetSettingsSheet } from '../../components/WidgetSettingsSheet';
 import { formatDayLeftLabel, formatHeaderDate, todayWeekdayName, formatTimeLabel, daysUntil, formatShortDate, formatTimeOfDay, timeGreeting } from '../../lib/date';
 import { useAuthStore } from '../../store/useAuthStore';
 import { RootTabParamList, HomeStackParamList } from '../../navigation/types';
+import { ClassEntry } from '../../types';
+import { TabletNowCard } from '../../components/tablet/TabletNowCard';
+import { TabletStudyStats } from '../../components/tablet/TabletStudyStats';
+import { TabletJumpBackIn } from '../../components/tablet/TabletJumpBackIn';
+
+/**
+ * Widgets small enough to be re-cut as short wide tiles in the tablet hero's
+ * rail. The plain numbers, plus the clock and the date, which both have a
+ * compact form of their own. Everything else paints its own card and keeps its
+ * normal place in the strip below.
+ */
+const RAIL_WIDGETS: WidgetId[] = [
+  'streak',
+  'exam',
+  'classesLeft',
+  'studyToday',
+  'clock',
+  'date',
+];
+/** Rail widgets that bring their own layout rather than a number and a label. */
+const SELF_DRAWN_RAIL: WidgetId[] = ['clock', 'date'];
+/** How many fit beside the hero card without squashing it. */
+const RAIL_CAPACITY = 3;
+/**
+ * Where the tile gradient's three colours land.
+ *
+ * The phone's tile is nearly square, so reaching the dark base at 70% of the
+ * diagonal reads as depth. A tablet's tile is more than twice as wide as it is
+ * tall, which drags that same stop to roughly the middle of the row and leaves
+ * the right-hand third flat black. Stretching the stops over the full diagonal
+ * keeps the accent across the width, as the design intends.
+ */
+const TILE_GRADIENT_STOPS = (tablet: boolean): [number, number, number] =>
+  tablet ? [0, 0.68, 1] : [0.3, 0.5, 0.7];
+
+/** Minutes past midnight where the tablet schedule splits into two columns. */
+const MIDDAY_MINUTES = 12 * 60;
 
 type HomeNav = CompositeNavigationProp<
   NativeStackNavigationProp<HomeStackParamList>,
@@ -207,12 +245,26 @@ export function HomeScreen() {
   const [widgetSheetOpen, setWidgetSheetOpen] = useState(false);
   const [strip, setStrip] = useState({ y: 0, height: 0 });
 
+  // The hero rail takes the user's number widgets, in the order they chose
+  // them. It is capped so the "now" card keeps the width it needs, and anything
+  // left over simply stays in the strip — so every widget combination still
+  // has somewhere to go.
+  const railIds = useMemo(
+    () =>
+      isTablet ? widgetIds.filter((id) => RAIL_WIDGETS.includes(id)).slice(0, RAIL_CAPACITY) : [],
+    [widgetIds, isTablet]
+  );
+  const stripIds = useMemo(
+    () => widgetIds.filter((id) => !railIds.includes(id)),
+    [widgetIds, railIds]
+  );
+
   // Widgets share a row with others of the same width, up to that width's
   // capacity — three small, two medium, one full. A widget may ask for a
   // different width on a tablet, where a single cell is already phone-sized.
   const widgetRows = useMemo(() => {
     const rows: WidgetId[][] = [];
-    widgetIds.forEach((id) => {
+    stripIds.forEach((id) => {
       const meta = WIDGET_META[id];
       if (!meta) return;
       const span = spanFor(meta, isTablet);
@@ -223,7 +275,7 @@ export function HomeScreen() {
       else rows.push([id]);
     });
     return rows;
-  }, [widgetIds, isTablet]);
+  }, [stripIds, isTablet]);
 
   // The strip dissolves as it slides under the top of the screen, on the same
   // easing as the schedule rows below it. The runway is scaled to the strip's
@@ -249,6 +301,118 @@ export function HomeScreen() {
     checklist: () => navigation.navigate('RemindersTab'),
     date: () => navigation.navigate('StudyCalendar'),
   };
+
+  // --- Sticky header: the hero folds into a bar once it scrolls away ---
+  const [tileHeight, setTileHeight] = useState(0);
+  const [stickyOn, setStickyOn] = useState(false);
+  const stickyStart = tileHeight - 200;
+  const stickyEnd = tileHeight - 110;
+  const stickyTrack = (output: number[]) =>
+    isTablet && tileHeight > 0
+      ? scrollY.interpolate({ inputRange: [stickyStart, stickyEnd], outputRange: output, extrapolate: 'clamp' })
+      : output[0];
+  const stickyOpacity = stickyTrack([0, 1]);
+  const stickySlide = stickyTrack([-18, 0]);
+
+  // The bar must not swallow taps while it is still invisible, so its
+  // interactivity is flipped from the same scroll position that reveals it.
+  useEffect(() => {
+    if (!isTablet || tileHeight <= 0) {
+      setStickyOn(false);
+      return;
+    }
+    const id = scrollY.addListener(({ value }) => setStickyOn(value > stickyEnd));
+    return () => scrollY.removeListener(id);
+  }, [isTablet, tileHeight, stickyEnd, scrollY]);
+
+  // One tile alone would be stretched the whole height of the hero card — the
+  // very thing the tablet layout exists to avoid. On its own it goes back to
+  // the centred square the phone uses; two or three sit sideways.
+  const railTall = railIds.length === 1;
+  // The rail sits over the dark corner of the tile gradient, where a dark scrim
+  // alone leaves the tiles invisible — the hairline is what makes them read.
+  const railBorder = withAlpha(t.onTile, 0.12);
+
+  /** A rail tile: the same figure as the strip widget, re-laid out sideways. */
+  function renderRailWidget(id: WidgetId) {
+    // These two draw their own compact layout, so the number-and-label shell
+    // below would only get in their way.
+    if (id === 'clock') return <ClockWidget compact />;
+    if (id === 'date') return <DateWidget compact />;
+
+    let leading: React.ReactNode = null;
+    let value = '—';
+    let label = '';
+    if (id === 'streak') {
+      leading = <StreakFlame lit={streak > 0} igniteNonce={igniteNonce} size={30} />;
+      value = String(streak);
+      label = streak === 1 ? 'day streak' : 'day streak';
+    } else if (id === 'exam') {
+      value = examDays !== null ? String(examDays) : '—';
+      label = examDays !== null ? 'days to next exam' : 'no exams';
+    } else if (id === 'classesLeft') {
+      value = String(classesLeft);
+      label = 'classes left today';
+    } else if (id === 'studyToday') {
+      value = String(minutesToday);
+      label = 'minutes studied today';
+    }
+    return (
+      <>
+        {leading !== null && <View style={styles.railLeading}>{leading}</View>}
+        <View style={railTall ? styles.railTextTall : styles.railText}>
+          <Text
+            style={[styles.railValue, railTall && styles.railValueTall, { color: t.onTile }]}
+            numberOfLines={1}
+          >
+            {value}
+          </Text>
+          <Text
+            style={[styles.railLabel, railTall && styles.railLabelTall, { color: t.onTileMuted }]}
+            numberOfLines={2}
+          >
+            {label}
+          </Text>
+        </View>
+      </>
+    );
+  }
+
+  /** One lesson in the schedule. Shared by the phone list and the tablet columns. */
+  function renderClassRow(c: ClassEntry) {
+    return (
+      <View key={c.id} style={styles.timelineRow}>
+        <Text style={[styles.timelineTime, { color: t.text }]}>
+          {c.startTime ? formatTimeLabel(c.startTime).replace(/ [AP]M/, '') : '--'}
+        </Text>
+        <View style={[styles.timelineCard, { backgroundColor: c.color }]}>
+          <Text style={styles.timelineName}>{c.name || 'Untitled Class'}</Text>
+          <View style={styles.timelineDivider} />
+          <View style={styles.timelineMetaRow}>
+            <Ionicons name="time-outline" size={13} color="rgba(255,255,255,0.85)" />
+            <Text style={styles.timelineMeta}>
+              {c.startTime}{c.endTime ? `– ${c.endTime}` : ''}
+            </Text>
+          </View>
+          {Boolean(c.room || c.teacher) && (
+            <View style={styles.timelineMetaRow}>
+              <Ionicons name="location-outline" size={13} color="rgba(255,255,255,0.85)" />
+              <Text style={styles.timelineMeta}>
+                {[c.room, c.teacher].filter(Boolean).join(' · ')}
+              </Text>
+            </View>
+          )}
+        </View>
+      </View>
+    );
+  }
+
+  const morningClasses = sortedClasses.filter(
+    (c) => (timeToMinutes(c.startTime) ?? 0) < MIDDAY_MINUTES
+  );
+  const afternoonClasses = sortedClasses.filter(
+    (c) => (timeToMinutes(c.startTime) ?? 0) >= MIDDAY_MINUTES
+  );
 
   function renderWidgetBody(id: WidgetId) {
     switch (id) {
@@ -324,9 +488,10 @@ export function HomeScreen() {
         {/* ---- Elevated gradient tile (accent → base) ---- */}
         <LinearGradient
           colors={t.tileGradient}
-          locations={[0.3, 0.5, 0.7]}
+          locations={TILE_GRADIENT_STOPS(isTablet)}
           start={{ x: 0, y: 0 }}
           end={{ x: 1, y: 1 }}
+          onLayout={(e) => setTileHeight(e.nativeEvent.layout.height)}
           style={[styles.tile, { paddingTop: insets.top + spacing.xl }]}
         >
           <View style={styles.headerRow}>
@@ -344,6 +509,33 @@ export function HomeScreen() {
               <Avatar initials={initialsOf(profile?.full_name, email)} />
             </Pressable>
           </View>
+
+          {/* ---- Tablet hero: what's happening now, with number tiles beside it ---- */}
+          {isTablet && (
+            <View style={styles.heroRow}>
+              <TabletNowCard onPress={() => navigation.navigate('TimetableTab')} />
+              {railIds.length > 0 && (
+                <View style={styles.heroRail}>
+                  {railIds.map((id) => (
+                    <Pressable
+                      key={id}
+                      onPress={widgetAction[id]}
+                      onLongPress={() => setWidgetSheetOpen(true)}
+                      delayLongPress={350}
+                      style={({ pressed }) => [
+                        styles.railTile,
+                        railTall && styles.railTileTall,
+                        { backgroundColor: t.tileScrim, borderColor: railBorder },
+                        pressed && styles.slotPressed,
+                      ]}
+                    >
+                      {renderRailWidget(id)}
+                    </Pressable>
+                  ))}
+                </View>
+              )}
+            </View>
+          )}
 
           {/* ---- Widget strip — long-press any widget to rearrange it ---- */}
           <Animated.View
@@ -371,6 +563,15 @@ export function HomeScreen() {
                     </Pressable>
                   );
                 })}
+                {/* A row is only as full as the widgets in it, and every slot
+                    flexes — so on a tablet two "third" widgets would stretch to
+                    half the row each. Empty slots hold the grid open so a small
+                    widget stays small. The phone is left alone: there a lone
+                    widget filling the row is the whole point. */}
+                {isTablet &&
+                  Array.from({
+                    length: SPAN_CAPACITY[spanFor(WIDGET_META[row[0]], true)] - row.length,
+                  }).map((_, j) => <View key={`slot-${j}`} style={styles.emptySlot} />)}
               </View>
             ))}
           </Animated.View>
@@ -418,53 +619,64 @@ export function HomeScreen() {
           <Text style={[styles.sectionLabel, { color: t.muted }]}>TODAY'S SCHEDULE</Text>
           {sortedClasses.length === 0 ? (
             <Text style={[styles.emptyText, { color: t.muted }]}>No classes today</Text>
+          ) : isTablet ? (
+            // Two columns rather than one very wide one. The reveal-on-scroll
+            // stagger is dropped here: side by side it reads as flicker, and on
+            // an iPad the whole day is on screen without scrolling anyway.
+            <View style={styles.scheduleColumns}>
+              <View style={styles.scheduleColumn}>
+                <Text style={[styles.columnLabel, { color: t.muted }]}>MORNING</Text>
+                {morningClasses.length === 0 ? (
+                  <Text style={[styles.emptyText, { color: t.muted }]}>Nothing before midday</Text>
+                ) : (
+                  morningClasses.map(renderClassRow)
+                )}
+              </View>
+              <View style={styles.scheduleColumn}>
+                <Text style={[styles.columnLabel, { color: t.muted }]}>AFTERNOON</Text>
+                {afternoonClasses.length === 0 ? (
+                  <Text style={[styles.emptyText, { color: t.muted }]}>Nothing after midday</Text>
+                ) : (
+                  afternoonClasses.map(renderClassRow)
+                )}
+              </View>
+            </View>
           ) : (
             sortedClasses.map((c) => (
               <RevealRow key={c.id} scrollY={scrollY} baseY={scheduleTop}>
-                <View style={styles.timelineRow}>
-                  <Text style={[styles.timelineTime, { color: t.text }]}>
-                    {c.startTime ? formatTimeLabel(c.startTime).replace(/ [AP]M/, '') : '--'}
-                  </Text>
-                  <View style={[styles.timelineCard, { backgroundColor: c.color }]}>
-                    <Text style={styles.timelineName}>{c.name || 'Untitled Class'}</Text>
-                    <View style={styles.timelineDivider} />
-                    <View style={styles.timelineMetaRow}>
-                      <Ionicons name="time-outline" size={13} color="rgba(255,255,255,0.85)" />
-                      <Text style={styles.timelineMeta}>
-                        {c.startTime}{c.endTime ? `– ${c.endTime}` : ''}
-                      </Text>
-                    </View>
-                    {Boolean(c.room || c.teacher) && (
-                      <View style={styles.timelineMetaRow}>
-                        <Ionicons name="location-outline" size={13} color="rgba(255,255,255,0.85)" />
-                        <Text style={styles.timelineMeta}>
-                          {[c.room, c.teacher].filter(Boolean).join(' · ')}
-                        </Text>
-                      </View>
-                    )}
-                  </View>
-                </View>
+                {renderClassRow(c)}
               </RevealRow>
             ))
           )}
 
-          <View style={styles.sectionHeaderRow}>
-            <Text style={[styles.sectionLabel, { color: t.muted }]}>UPCOMING REMINDERS</Text>
-            <TouchableOpacity onPress={() => navigation.navigate('RemindersTab')}>
-              <Text style={[styles.seeAll, { color: t.accentLight }]}>See all</Text>
-            </TouchableOpacity>
-          </View>
-          {upcomingReminders.length === 0 ? (
-            <Text style={[styles.emptyText, { color: t.muted }]}>No upcoming reminders</Text>
-          ) : (
-            upcomingReminders.map((r) => {
+          {/* Heading and all, this section is only here when it has something
+              to say — an empty one is a line of furniture reading "nothing
+              here". Jump Back In already works this way, so the two behave
+              alike. The Reminders tab is still a tap away below. */}
+          {upcomingReminders.length > 0 && (
+            <>
+            <View style={styles.sectionHeaderRow}>
+              <Text style={[styles.sectionLabel, { color: t.muted }]}>UPCOMING REMINDERS</Text>
+              <TouchableOpacity onPress={() => navigation.navigate('RemindersTab')}>
+                <Text style={[styles.seeAll, { color: t.accentLight }]}>See all</Text>
+              </TouchableOpacity>
+            </View>
+            <View style={isTablet ? styles.reminderGrid : undefined}>
+            {upcomingReminders.map((r) => {
               // Repeating reminders aren't "urgent" — they just recur, so they get
               // the neutral Personal colour rather than the red/amber/green scale.
               const urgency = r.repeating
                 ? { color: colors.teal, bg: colors.tealBg }
                 : urgencyStyle(r.dueDate);
               return (
-                <View key={r.id} style={[styles.reminderCard, { backgroundColor: t.card, borderWidth: 1, borderColor: t.cardBorder }]}>
+                <View
+                  key={r.id}
+                  style={[
+                    styles.reminderCard,
+                    isTablet && styles.reminderCardHalf,
+                    { backgroundColor: t.card, borderWidth: 1, borderColor: t.cardBorder },
+                  ]}
+                >
                   <View style={[styles.reminderAccent, { backgroundColor: reminderAccentColor(r.category) }]} />
                   <View style={styles.reminderBody}>
                     <View style={styles.reminderTopRow}>
@@ -486,16 +698,100 @@ export function HomeScreen() {
                   </View>
                 </View>
               );
-            })
+            })}
+            </View>
+            </>
+          )}
+
+          {isTablet && (
+            <TabletJumpBackIn
+              label="JUMP BACK IN"
+              onOpen={(target) =>
+                navigation.navigate('SubjectsTab', {
+                  screen: 'Lesson',
+                  params: { subjectName: target.subjectName, lessonId: target.lessonId },
+                })
+              }
+            />
           )}
 
           <Text style={[styles.sectionLabel, { color: t.muted, marginTop: spacing.xxl }]}>
             STUDY STATS
           </Text>
-          <StudyTotalsCard onPressDetails={() => navigation.navigate('StudyBreakdown')} />
-          <WeeklyStudyCard onPressDetails={() => navigation.navigate('StudyCalendar')} />
+          {isTablet ? (
+            <TabletStudyStats
+              onPressBreakdown={() => navigation.navigate('StudyBreakdown')}
+              onPressCalendar={() => navigation.navigate('StudyCalendar')}
+            />
+          ) : (
+            <>
+              <StudyTotalsCard onPressDetails={() => navigation.navigate('StudyBreakdown')} />
+              <WeeklyStudyCard onPressDetails={() => navigation.navigate('StudyCalendar')} />
+            </>
+          )}
         </View>
       </Animated.ScrollView>
+
+      {/* ---- Collapsed header: fades in once the hero has scrolled past ---- */}
+      {isTablet && (
+        <Animated.View
+          pointerEvents={stickyOn ? 'auto' : 'none'}
+          style={[styles.sticky, { opacity: stickyOpacity, transform: [{ translateY: stickySlide }] }]}
+        >
+          <LinearGradient
+            colors={t.tileGradient}
+            locations={TILE_GRADIENT_STOPS(true)}
+            start={{ x: 0, y: 0 }}
+            end={{ x: 1, y: 1 }}
+            style={[styles.stickyInner, { paddingTop: insets.top + spacing.md }]}
+          >
+            <View style={styles.stickyTop}>
+              <View style={{ flex: 1 }}>
+                <Text style={[styles.stickyGreeting, { color: t.onTile }]} numberOfLines={1}>
+                  {timeGreeting()}, {firstNameOf(profile?.full_name)}
+                </Text>
+                <Text style={[styles.stickySub, { color: t.onTileMuted }]} numberOfLines={1}>
+                  {formatHeaderDate()} · {classesLeft} {classesLeft === 1 ? 'class' : 'classes'} left
+                </Text>
+              </View>
+              <Pressable
+                onPress={() => navigation.navigate('ProfileTab')}
+                hitSlop={8}
+                style={({ pressed }) => pressed && styles.slotPressed}
+              >
+                <Avatar initials={initialsOf(profile?.full_name, email)} size={42} />
+              </Pressable>
+            </View>
+            <View style={styles.stickyDays}>
+              {calendarDays.map((d) => {
+                const isToday = d.getDate() === todayDate && d.getMonth() === now.getMonth();
+                return (
+                  <View
+                    key={d.toISOString()}
+                    style={[
+                      styles.stickyDay,
+                      // Same reason as the rail tiles: a dark fill disappears
+                      // into the dark end of the gradient.
+                      { backgroundColor: withAlpha(t.onTile, 0.1) },
+                      isToday && styles.stickyDayOn,
+                    ]}
+                  >
+                    <Text
+                      style={[
+                        styles.stickyDayText,
+                        { color: t.onTileMuted },
+                        isToday && styles.stickyDayTextOn,
+                      ]}
+                    >
+                      {d.getDate()}
+                    </Text>
+                  </View>
+                );
+              })}
+            </View>
+          </LinearGradient>
+        </Animated.View>
+      )}
 
       <WidgetSettingsSheet visible={widgetSheetOpen} onClose={() => setWidgetSheetOpen(false)} />
     </View>
@@ -532,8 +828,76 @@ const styles = StyleSheet.create({
     marginTop: 4,
   },
   widgetStrip: { gap: spacing.md, marginBottom: spacing.xl },
+  // --- Tablet hero ---
+  heroRow: { flexDirection: 'row', gap: spacing.md, marginBottom: spacing.md },
+  heroRail: { width: 212, gap: spacing.md },
+  railTile: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.md,
+    borderRadius: radii.lg,
+    borderWidth: 1,
+    paddingHorizontal: spacing.lg,
+    // Three of these stack to the hero card's height, so they are sized by the
+    // row rather than by a minimum of their own.
+    minHeight: 56,
+  },
+  railTileTall: { flexDirection: 'column', justifyContent: 'center', gap: spacing.sm },
+  railLeading: { width: 30, alignItems: 'center' },
+  railText: { flex: 1 },
+  railTextTall: { alignItems: 'center' },
+  railValue: { fontSize: 28, fontWeight: '800', letterSpacing: -0.6 },
+  railValueTall: { fontSize: 38, textAlign: 'center' },
+  railLabel: { fontSize: 11.5, fontWeight: '700', marginTop: 1 },
+  railLabelTall: { textAlign: 'center' },
+  // --- Tablet schedule + reminders ---
+  scheduleColumns: { flexDirection: 'row', gap: spacing.xl },
+  scheduleColumn: { flex: 1 },
+  columnLabel: {
+    fontSize: 11,
+    fontWeight: '800',
+    letterSpacing: 1.4,
+    marginBottom: spacing.md,
+  },
+  reminderGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.md },
+  reminderCardHalf: {
+    // Half the row minus the gap. Set through flexBasis so a lone reminder
+    // keeps the same width as one in a pair rather than stretching.
+    flexGrow: 0,
+    flexShrink: 0,
+    flexBasis: '48.6%',
+    marginBottom: 0,
+  },
+  // --- Collapsed sticky header ---
+  sticky: { position: 'absolute', top: 0, left: 0, right: 0 },
+  stickyInner: {
+    paddingHorizontal: spacing.xl,
+    paddingBottom: spacing.md,
+    borderBottomLeftRadius: radii.lg,
+    borderBottomRightRadius: radii.lg,
+    shadowColor: '#000000',
+    shadowOffset: { width: 0, height: 10 },
+    shadowOpacity: 0.45,
+    shadowRadius: 20,
+    elevation: 14,
+  },
+  stickyTop: { flexDirection: 'row', alignItems: 'center' },
+  stickyGreeting: { fontSize: 22, fontWeight: '800', letterSpacing: -0.3 },
+  stickySub: { fontSize: 12, fontWeight: '700', marginTop: 3 },
+  stickyDays: { flexDirection: 'row', gap: spacing.sm, marginTop: spacing.md },
+  stickyDay: {
+    flex: 1,
+    alignItems: 'center',
+    paddingVertical: 7,
+    borderRadius: radii.md,
+  },
+  stickyDayOn: { backgroundColor: '#FFFFFF' },
+  stickyDayText: { fontSize: 14, fontWeight: '800' },
+  stickyDayTextOn: { color: '#111111' },
   statRow: { flexDirection: 'row', gap: spacing.md },
   bareSlot: { flex: 1 },
+  emptySlot: { flex: 1 },
   slotPressed: { opacity: 0.82 },
   statCard: {
     flex: 1,

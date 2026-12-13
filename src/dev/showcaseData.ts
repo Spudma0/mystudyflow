@@ -117,7 +117,9 @@ export function buildTimetable(subjects: SubjectDef[] = SHOWCASE_SUBJECTS): DayS
 // --- Study history ---------------------------------------------------------
 
 /** Nine weeks back, which is about a term. */
-const HISTORY_DAYS = 63;
+// Long enough to fill the tablet home screen's 22-week study calendar, which
+// otherwise shows four empty months to the left of the data.
+const HISTORY_DAYS = 22 * 7;
 /** The tail that has no gaps, so the streak on the home screen means something. */
 const UNBROKEN_TAIL = 16;
 
@@ -260,7 +262,9 @@ export function buildReminders(subjects: SubjectDef[] = SHOWCASE_SUBJECTS): Remi
  */
 export const SHOWCASE_THEME = {
   /** Top-left of the home tile, buttons, rings, every highlight. */
-  accent: '#EC4899',
+  // Matches the Rose swatch. Left on the old, paler hex this would quietly put
+  // the retuned colour back — and write it to the account as well.
+  accent: '#E8188A',
   /** Page background and the bottom-right of the tile gradient. */
   base: '#0A0A0F',
   /** Cards and button surfaces. */

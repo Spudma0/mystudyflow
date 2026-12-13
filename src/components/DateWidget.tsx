@@ -1,8 +1,7 @@
 import React from 'react';
 import { StyleSheet, Text, View } from 'react-native';
-import { radii } from '../theme/theme';
+import { radii, spacing } from '../theme/theme';
 import { useBaseTheme } from '../theme/useBaseTheme';
-import { withAlpha } from '../store/useThemeStore';
 import { useNow } from '../lib/useNow';
 
 /** Checked every minute — cheap, and it means midnight rolls the date over. */
@@ -23,45 +22,80 @@ function ordinal(day: number): string {
 }
 
 /**
- * Today's date, built like a wall calendar: a banner across the top naming the
- * day and month, and the date itself filling the page below it.
+ * Today's date.
+ *
+ * Built to be small: a rounded badge naming the day and month, and the date
+ * itself set large and tightly tracked, the way the headline figures in the
+ * stats panels are. The old full-bleed banner needed a card's worth of width
+ * to look deliberate, and stretched into a letterbox at any other size.
+ *
+ * `compact` lays the same two pieces out side by side, for the hero rail.
  */
-export function DateWidget() {
+export function DateWidget({ compact = false }: { compact?: boolean }) {
   const t = useBaseTheme();
   const now = useNow(MINUTE);
   const day = now.getDate();
+  const when = `${WEEKDAYS[now.getDay()]} · ${MONTHS[now.getMonth()]}`;
+
+  const number = (
+    <Text
+      style={[compact ? styles.dayCompact : styles.day, { color: t.onTile }]}
+      numberOfLines={1}
+      allowFontScaling={false}
+    >
+      {day}
+      <Text style={compact ? styles.suffixCompact : styles.suffix}>{ordinal(day)}</Text>
+    </Text>
+  );
+
+  if (compact) {
+    return (
+      <View style={styles.compactRow}>
+        {number}
+        <Text style={[styles.compactWhen, { color: t.onTileMuted }]} numberOfLines={1}>
+          {when}
+        </Text>
+      </View>
+    );
+  }
 
   return (
     <View style={[styles.card, { backgroundColor: t.cardScrim }]}>
-      {/* The accent fills the banner the way a wall calendar's month block is
-          printed in its one colour. Text takes the contrast colour for the
-          accent rather than the tile's, since the accent is what it sits on. */}
-      <View style={[styles.banner, { backgroundColor: t.accent }]}>
-        <Text style={[styles.bannerText, { color: t.onAccent }]} numberOfLines={1}>
-          {WEEKDAYS[now.getDay()]}{' '}
-          <Text style={{ color: withAlpha(t.onAccent, 0.72) }}>{MONTHS[now.getMonth()]}</Text>
+      {/* A rounded badge rather than a full-width bar: it keeps its shape
+          whatever the tile does, and reads as part of the tile rather than a
+          stripe painted across the top of it. */}
+      <View style={[styles.badge, { backgroundColor: t.accent }]}>
+        <Text style={[styles.badgeText, { color: t.onAccent }]} numberOfLines={1}>
+          {when}
         </Text>
       </View>
-
-      <View style={styles.body}>
-        {/* Nested rather than a sibling, so the suffix shares the number's
-            baseline instead of floating against its middle. */}
-        <Text style={[styles.day, { color: t.onTile }]}>
-          {day}
-          <Text style={styles.suffix}>{ordinal(day)}</Text>
-        </Text>
-      </View>
+      {number}
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  // Draws its own surface so the banner can run edge to edge, the way the
-  // heading does on a calendar page.
-  card: { flex: 1, borderRadius: radii.lg, overflow: 'hidden', minHeight: 118 },
-  banner: { paddingVertical: 8, paddingHorizontal: 6, alignItems: 'center' },
-  bannerText: { fontSize: 17, fontWeight: '800', letterSpacing: 0.2 },
-  body: { flex: 1, alignItems: 'center', justifyContent: 'center' },
-  day: { fontSize: 44, lineHeight: 50, fontWeight: '800' },
-  suffix: { fontSize: 17, fontWeight: '800' },
+  card: {
+    flex: 1,
+    borderRadius: radii.lg,
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: spacing.sm,
+    paddingHorizontal: spacing.sm,
+    minHeight: 118,
+  },
+  badge: {
+    borderRadius: radii.pill,
+    paddingHorizontal: spacing.md,
+    paddingVertical: 5,
+  },
+  badgeText: { fontSize: 12, fontWeight: '800', letterSpacing: 0.4 },
+  // Tight tracking is what makes the figure read as a single round shape
+  // rather than two digits standing next to each other.
+  day: { fontSize: 42, lineHeight: 46, fontWeight: '800', letterSpacing: -1.5 },
+  suffix: { fontSize: 16, fontWeight: '800', letterSpacing: 0 },
+  compactRow: { flex: 1, justifyContent: 'center' },
+  dayCompact: { fontSize: 28, fontWeight: '800', letterSpacing: -1 },
+  suffixCompact: { fontSize: 13, fontWeight: '800', letterSpacing: 0 },
+  compactWhen: { fontSize: 11.5, fontWeight: '700', marginTop: 1 },
 });

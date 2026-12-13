@@ -1,3 +1,4 @@
+import { SubjectData } from '../types';
 import { useTimetableStore } from '../store/useTimetableStore';
 import { useRemindersStore } from '../store/useRemindersStore';
 import { useSubjectDataStore } from '../store/useSubjectDataStore';
@@ -78,6 +79,51 @@ export function renameSubject(from: string, to: string): string {
   });
 
   return `renamed "${from}" to "${to}"`;
+}
+
+/** A session the generator made, rather than one the user actually logged. */
+function isGenerated(id: string): boolean {
+  return id.startsWith('session-showcase-');
+}
+
+/**
+ * Refills the study history alone, leaving the timetable, reminders, widgets
+ * and theme exactly as they are.
+ *
+ * For filling the home screen's stats panels without disturbing a real set-up.
+ * Sessions the user actually logged are carried across — only previously
+ * generated ones are replaced — so running this can't lose real work.
+ *
+ * Returns a one-line summary so whoever ran it can see what it did.
+ */
+export function seedStudyHistory(): string {
+  const generated = buildStudyHistory(SHOWCASE_SUBJECTS);
+  const existing = useSubjectDataStore.getState().bySubject;
+
+  const merged: Record<string, SubjectData> = { ...generated };
+  let kept = 0;
+
+  Object.entries(existing).forEach(([name, data]) => {
+    const real = data.studySessions.filter((s) => !isGenerated(s.id));
+    kept += real.length;
+    const base = merged[name] ?? { practiceProblems: [], studySessions: [] };
+    merged[name] = {
+      // Practice problems are never generated, so whatever is there is real.
+      practiceProblems: data.practiceProblems,
+      studySessions: [...base.studySessions, ...real].sort((a, b) => b.endedAt - a.endedAt),
+    };
+  });
+
+  useSubjectDataStore.setState({ bySubject: merged });
+
+  const sessions = Object.values(merged).reduce((n, d) => n + d.studySessions.length, 0);
+  const seconds = Object.values(merged).reduce(
+    (n, d) => n + d.studySessions.reduce((m, s) => m + s.durationSec, 0),
+    0
+  );
+  return `${sessions} study sessions · ${Math.round(seconds / 3600)}h logged · ${kept} real session${
+    kept === 1 ? '' : 's'
+  } kept`;
 }
 
 // --- Entry point -----------------------------------------------------------

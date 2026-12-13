@@ -2,7 +2,7 @@ import { create } from 'zustand';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import type { Session } from '@supabase/supabase-js';
 import { supabase, isSupabaseConfigured } from '../lib/supabase';
-import { useThemeStore } from './useThemeStore';
+import { useThemeStore, currentSwatch } from './useThemeStore';
 import { pullAll, pushAll, startSync, stopSync, clearLocalData } from '../lib/sync';
 
 /** Same backend the AI features use. */
@@ -45,12 +45,18 @@ interface AuthState {
   clearError: () => void;
 }
 
-/** Push a loaded profile's colours into the live theme. */
+/**
+ * Push a loaded profile's colours into the live theme.
+ *
+ * The server holds whatever was picked at onboarding, which may predate a
+ * swatch retune — so the colours are mapped forward here too. Without this the
+ * next profile load would quietly undo the local migration.
+ */
 function applyProfileTheme(p: Profile) {
   const theme = useThemeStore.getState();
-  if (p.accent_color) theme.setAccentColor(p.accent_color);
-  if (p.base_color) theme.setBaseColor(p.base_color);
-  if (p.card_color) theme.setCardColor(p.card_color);
+  if (p.accent_color) theme.setAccentColor(currentSwatch(p.accent_color));
+  if (p.base_color) theme.setBaseColor(currentSwatch(p.base_color));
+  if (p.card_color) theme.setCardColor(currentSwatch(p.card_color));
 }
 
 /** A profile counts as complete once the questions we ask have answers. */
