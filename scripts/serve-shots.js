@@ -14,6 +14,31 @@ const PORT = 5056;
 /** Only the two slots being produced, so a typo can't scatter files around. */
 const DIRS = new Set(['iphone-6.5', 'ipad-13', 'iphone-6.5-marketing']);
 
+/**
+ * Hands the running app the rasteriser it draws itself with.
+ *
+ * Served from node_modules rather than fetched from a CDN: the page doing the
+ * drawing holds a signed-in session, so the code that runs in it should be the
+ * copy pinned in the lockfile and nothing that happens to be on the internet
+ * that day.
+ */
+function rasteriser(res) {
+  const file = path.join(__dirname, '..', 'node_modules', 'html2canvas', 'dist', 'html2canvas.min.js');
+  try {
+    const js = fs.readFileSync(file);
+    res
+      .writeHead(200, {
+        'Content-Type': 'application/javascript',
+        'Access-Control-Allow-Origin': '*',
+      })
+      .end(js);
+  } catch {
+    res
+      .writeHead(500, { 'Access-Control-Allow-Origin': '*' })
+      .end('html2canvas is not installed — run npm install');
+  }
+}
+
 function save(req, res) {
   let body = '';
   req.on('data', (chunk) => {
@@ -56,6 +81,7 @@ http
       return;
     }
     if (req.method === 'POST' && req.url === '/save') return save(req, res);
+    if (req.method === 'GET' && req.url === '/html2canvas.js') return rasteriser(res);
     res.writeHead(404, { 'Access-Control-Allow-Origin': '*' }).end('not found');
   })
   .listen(PORT, () => console.log(`screenshot sink on http://localhost:${PORT}`));

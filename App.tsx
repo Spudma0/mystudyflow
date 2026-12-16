@@ -11,6 +11,10 @@ import { useRemindersStore } from './src/store/useRemindersStore';
 import { syncReminderNotifications } from './src/lib/notifications';
 import { seedShowcase, seedStudyHistory, renameSubject } from './src/dev/showcaseSeed';
 import { useSubjectProfileStore } from './src/store/useSubjectProfileStore';
+import { useAuthStore } from './src/store/useAuthStore';
+import { useThemeStore } from './src/store/useThemeStore';
+import { useTimetableStore } from './src/store/useTimetableStore';
+import { useSubjectDataStore } from './src/store/useSubjectDataStore';
 
 // Development only: lets the demo data be loaded from a console, without
 // shipping anything to a release build. The stores are exposed too, so a
@@ -21,7 +25,14 @@ if (__DEV__) {
     seedShowcase,
     seedStudyHistory,
     renameSubject,
-    stores: { subjectProfiles: useSubjectProfileStore },
+    stores: {
+      subjectProfiles: useSubjectProfileStore,
+      auth: useAuthStore,
+      theme: useThemeStore,
+      reminders: useRemindersStore,
+      timetable: useTimetableStore,
+      subjectData: useSubjectDataStore,
+    },
   });
 }
 

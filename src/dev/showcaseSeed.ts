@@ -8,6 +8,7 @@ import { useThemeStore } from '../store/useThemeStore';
 import { useAuthStore } from '../store/useAuthStore';
 import {
   SHOWCASE_SUBJECTS,
+  SubjectDef,
   SHOWCASE_THEME,
   SHOWCASE_WIDGETS,
   buildReminders,
@@ -97,7 +98,15 @@ function isGenerated(id: string): boolean {
  * Returns a one-line summary so whoever ran it can see what it did.
  */
 export function seedStudyHistory(): string {
-  const generated = buildStudyHistory(SHOWCASE_SUBJECTS);
+  // The subjects actually on the timetable, not the showcase cast. This exists
+  // to fill a real set-up's stats panels, and filling them with eight subjects
+  // the user has never heard of does the opposite. Only an empty timetable —
+  // a screenshot build, say — falls back to the showcase names.
+  const own = useTimetableStore.getState().getSubjects();
+  const subjects: SubjectDef[] = own.length
+    ? own.map((s) => ({ ...s, weight: 1 }))
+    : SHOWCASE_SUBJECTS;
+  const generated = buildStudyHistory(subjects);
   const existing = useSubjectDataStore.getState().bySubject;
 
   const merged: Record<string, SubjectData> = { ...generated };
